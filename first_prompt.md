@@ -1,4 +1,4 @@
-Act as a Senior  Engineer. Build a production-ready REST API backend using the following specifications:
+Act as a Senior  Engineer. Build a production-ready frontend
 
 ### Tech Stack & Architecture
 - **Language & Framework:** Typescript, with Quasar Framework
