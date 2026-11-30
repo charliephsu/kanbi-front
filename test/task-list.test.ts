@@ -438,3 +438,168 @@ describe('Task List rows', () => {
     })
   })
 })
+
+describe('Task List date ranges', () => {
+  /** The date bounds of the newest `GET /tasks` the fake received. */
+  function boundsSent(): Record<string, string> {
+    const params = fakeKanbi.taskListQueries.at(-1)
+    if (params === undefined) throw new Error('No Task List request received')
+    const keys = ['created_from', 'created_to', 'modified_from', 'modified_to']
+    return Object.fromEntries(
+      keys.flatMap((key) => {
+        const value = params.get(key)
+        return value === null ? [] : [[key, value]]
+      }),
+    )
+  }
+
+  function dateField(wrapper: AppWrapper, label: string) {
+    return wrapper.get<HTMLInputElement>(`input[aria-label="${label}"]`)
+  }
+
+  /** Picks a day in a date field, waiting until it is in the URL, as it is before a user's next pick. */
+  async function pickDay(
+    wrapper: AppWrapper,
+    router: Awaited<ReturnType<typeof mountApp>>['router'],
+    label: string,
+    day: string,
+  ) {
+    await dateField(wrapper, label).setValue(day)
+    await eventually(() => expect(Object.values(router.currentRoute.value.query)).toContain(day))
+  }
+
+  /** The Task List, with the Timezone set to New York (UTC-5, or UTC-4 in summer). */
+  async function mountInNewYork(path = '/tasks') {
+    fakeKanbi.seed(BOARD)
+    fakeKanbi.state.timezone = 'America/New_York'
+    const app = await mountApp(path)
+    await eventually(() => expect(rowsOnScreen(app.wrapper).length).toBeGreaterThan(0))
+    return app
+  }
+
+  it('sends a created range as whole days in the Timezone, in UTC, and keeps the days in the URL', async () => {
+    const { wrapper, router } = await mountInNewYork()
+
+    await pickDay(wrapper, router, 'Created from', '2026-12-03')
+    await pickDay(wrapper, router, 'Created to', '2026-12-03')
+
+    await eventually(() => {
+      // Midnight to the last millisecond of 3 Dec in New York (UTC-5).
+      expect(boundsSent()).toEqual({
+        created_from: '2026-12-03T05:00:00.000Z',
+        created_to: '2026-12-04T04:59:59.999Z',
+      })
+      expect(router.currentRoute.value.query).toEqual({
+        created_from: '2026-12-03',
+        created_to: '2026-12-03',
+      })
+    })
+  })
+
+  it('handles a modified range across the change to daylight saving', async () => {
+    const { wrapper, router } = await mountInNewYork()
+
+    // New York moves from UTC-5 to UTC-4 on 8 Mar 2026.
+    await pickDay(wrapper, router, 'Modified from', '2026-03-07')
+    await pickDay(wrapper, router, 'Modified to', '2026-03-09')
+
+    await eventually(() =>
+      expect(boundsSent()).toEqual({
+        modified_from: '2026-03-07T05:00:00.000Z',
+        modified_to: '2026-03-10T03:59:59.999Z',
+      }),
+    )
+  })
+
+  it('leaves either end of a range open', async () => {
+    const { wrapper } = await mountInNewYork()
+
+    await dateField(wrapper, 'Modified to').setValue('2026-02-01')
+
+    await eventually(() => {
+      expect(boundsSent()).toEqual({ modified_to: '2026-02-02T04:59:59.999Z' })
+      expect(titlesOnScreen(wrapper)).toEqual(['Buy paint'])
+    })
+  })
+
+  it('restores the ranges from a link, showing times in the Timezone', async () => {
+    const { wrapper } = await mountInNewYork(
+      '/tasks?created_from=2026-01-02&modified_to=2026-02-02',
+    )
+
+    await eventually(() => {
+      expect(rowsOnScreen(wrapper)).toEqual([
+        {
+          Title: 'Strip wallpaper',
+          Column: 'Done',
+          Created: '2 Jan 2026, 04:00 GMT-5',
+          Modified: '2 Feb 2026, 04:00 GMT-5',
+        },
+        {
+          Title: 'Buy paint',
+          Column: 'To do',
+          Created: '3 Jan 2026, 04:00 GMT-5',
+          Modified: '1 Feb 2026, 04:00 GMT-5',
+        },
+      ])
+      expect(boundsSent()).toEqual({
+        created_from: '2026-01-02T05:00:00.000Z',
+        modified_to: '2026-02-03T04:59:59.999Z',
+      })
+    })
+    expect(dateField(wrapper, 'Created from').element.value).toBe('2026-01-02')
+    expect(dateField(wrapper, 'Created to').element.value).toBe('')
+    expect(dateField(wrapper, 'Modified to').element.value).toBe('2026-02-02')
+  })
+
+  it('clears a range end, dropping it from the URL', async () => {
+    const { wrapper, router } = await mountInNewYork('/tasks?created_from=2026-01-02')
+
+    await dateField(wrapper, 'Created from').setValue('')
+
+    await eventually(() => {
+      expect(router.currentRoute.value.query).toEqual({})
+      expect(boundsSent()).toEqual({})
+      expect(titlesOnScreen(wrapper)).toHaveLength(3)
+    })
+  })
+
+  it('steps back to the earlier range', async () => {
+    const { wrapper, router } = await mountInNewYork('/tasks?created_from=2026-01-02')
+    await pickDay(wrapper, router, 'Created from', '2026-01-03')
+
+    router.back()
+
+    await eventually(() => {
+      expect(dateField(wrapper, 'Created from').element.value).toBe('2026-01-02')
+      expect(boundsSent()).toEqual({ created_from: '2026-01-02T05:00:00.000Z' })
+      expect(titlesOnScreen(wrapper)).toEqual(['Strip wallpaper', 'Buy paint'])
+    })
+  })
+
+  it("offers Retry when a range can't be applied because the Timezone didn't load", async () => {
+    fakeKanbi.seed(BOARD)
+    fakeKanbi.state.timezone = 'America/New_York'
+    fakeKanbi.failUntilHealed(
+      { kind: 'validation', detail: 'Settings unavailable' },
+      { method: 'GET', path: '/api/v1/settings' },
+    )
+    const { wrapper } = await mountApp('/tasks?created_from=2026-01-02')
+    await eventually(() => expect(wrapper.text()).toContain("The Task List couldn't be loaded"))
+
+    fakeKanbi.heal()
+    await clickButton(wrapper, 'Retry')
+
+    await eventually(() => {
+      expect(titlesOnScreen(wrapper)).toEqual(['Strip wallpaper', 'Buy paint'])
+      expect(boundsSent()).toEqual({ created_from: '2026-01-02T05:00:00.000Z' })
+    })
+  })
+
+  it('ignores a day in the URL that is not a date', async () => {
+    const { wrapper } = await mountInNewYork('/tasks?created_from=soon')
+
+    expect(boundsSent()).toEqual({})
+    expect(titlesOnScreen(wrapper)).toHaveLength(3)
+  })
+})

@@ -97,6 +97,8 @@ export class FakeKanbi {
   state: FakeKanbiState = { board: null, columns: [], tasks: [], timezone: 'UTC' }
   /** The key the fake accepts. Change it to make every request a 401. */
   acceptedApiKey = FAKE_API_KEY
+  /** The query of every `GET /tasks` received since the last reset, oldest first. */
+  taskListQueries: URLSearchParams[] = []
 
   private failures: ArmedFailure[] = []
   private nextId = 1
@@ -109,6 +111,7 @@ export class FakeKanbi {
   reset(): void {
     this.heal()
     this.acceptedApiKey = FAKE_API_KEY
+    this.taskListQueries = []
     this.seed(DEFAULT_BOARD_SEED)
   }
 
@@ -248,7 +251,9 @@ export class FakeKanbi {
       }),
 
       this.route('get', '/tasks', ({ request }) => {
-        const query = readTaskListQuery(new URL(request.url).searchParams)
+        const params = new URL(request.url).searchParams
+        this.taskListQueries.push(params)
+        const query = readTaskListQuery(params)
         if ('errors' in query) return errorResponse(422, 'Validation failed', query.errors)
 
         const columnOrder = new Map(this.state.columns.map((c) => [c.id, c.order_index]))
@@ -263,6 +268,8 @@ export class FakeKanbi {
               task.title.toLowerCase().includes(needle) ||
               (task.description ?? '').toLowerCase().includes(needle),
           )
+          .filter((task) => within(task.created_at, query.createdFrom, query.createdTo))
+          .filter((task) => within(task.modified_at, query.modifiedFrom, query.modifiedTo))
           .sort((a, b) => compareTasks(a, b, query.sort, query.order, columnOrder))
 
         return HttpResponse.json<TaskListResult>({
@@ -547,6 +554,11 @@ interface TaskListQuery {
   order: SortOrder
   offset: number
   limit: number
+  /** Inclusive bounds, as epoch milliseconds, or undefined for an open end. */
+  createdFrom: number | undefined
+  createdTo: number | undefined
+  modifiedFrom: number | undefined
+  modifiedTo: number | undefined
 }
 
 /** Reads `GET /tasks`'s query parameters with the API's defaults and limits. */
@@ -569,6 +581,20 @@ function readTaskListQuery(params: URLSearchParams): TaskListQuery | { errors: F
   const columnIds = params.getAll('column_id').map(Number)
   if (columnIds.some((id) => !Number.isInteger(id)))
     fail('column_id', 'Input should be a valid integer')
+  // Assumed: openapi.json types these as plain strings; the API reads them
+  // as datetimes, which (like every timestamp it takes) carry an offset.
+  const instant = (field: string) => {
+    const value = params.get(field)
+    if (value === null) return undefined
+    const parsed = Date.parse(value)
+    if (!/T.*(Z|[+-]\d{2}:\d{2})$/.test(value) || Number.isNaN(parsed))
+      fail(field, 'Input should be a valid datetime with an offset')
+    return parsed
+  }
+  const createdFrom = instant('created_from')
+  const createdTo = instant('created_to')
+  const modifiedFrom = instant('modified_from')
+  const modifiedTo = instant('modified_to')
 
   if (errors.length > 0 || sort === undefined) return { errors }
   return {
@@ -578,7 +604,17 @@ function readTaskListQuery(params: URLSearchParams): TaskListQuery | { errors: F
     order: order as SortOrder,
     offset,
     limit,
+    createdFrom,
+    createdTo,
+    modifiedFrom,
+    modifiedTo,
   }
+}
+
+/** Whether a timestamp falls within inclusive bounds, either of which may be open. */
+function within(iso: string, from: number | undefined, to: number | undefined): boolean {
+  const at = Date.parse(iso)
+  return (from === undefined || at >= from) && (to === undefined || at <= to)
 }
 
 /**

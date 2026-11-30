@@ -384,6 +384,39 @@ describe('Fake Kanbi API: the Task List', () => {
     expect(ids((await list(`?sort=${sort}&order=${order}`)).body)).toEqual(expected)
   })
 
+  it.each([
+    ['created_from', '2026-01-02T00:00:00Z', [3, 1]],
+    ['created_to', '2026-01-02T00:00:00Z', [2, 3]],
+    ['modified_from', '2026-02-02T00:00:00.001Z', [2]],
+    ['modified_to', '2026-02-01T23:59:59.999Z', [1]],
+  ])('filters on %s, counting the bound itself', async (param, bound, expected) => {
+    fakeKanbi.seed(BOARD)
+
+    const { body } = await list(`?${param}=${encodeURIComponent(bound)}`)
+
+    expect(ids(body)).toEqual(expected)
+  })
+
+  it('combines a created range with a modified range', async () => {
+    fakeKanbi.seed(BOARD)
+
+    const { body } = await list(
+      '?created_from=2026-01-02T00:00:00Z&created_to=2026-01-03T00:00:00Z' +
+        '&modified_from=2026-02-02T00:00:00Z',
+    )
+
+    expect(ids(body)).toEqual([3])
+  })
+
+  it('reads bounds with an offset as the same instant in UTC', async () => {
+    fakeKanbi.seed(BOARD)
+
+    // 2026-01-02T00:00:00Z, written in New York time.
+    const { body } = await list(`?created_to=${encodeURIComponent('2026-01-01T19:00:00-05:00')}`)
+
+    expect(ids(body)).toEqual([2, 3])
+  })
+
   it('pages, counting every match in the total', async () => {
     fakeKanbi.seed(BOARD)
 
@@ -399,6 +432,9 @@ describe('Fake Kanbi API: the Task List', () => {
     ['a limit over 100', '?limit=101', 'limit'],
     ['a limit of 0', '?limit=0', 'limit'],
     ['a negative offset', '?offset=-1', 'offset'],
+    ['a created_from that is not a datetime', '?created_from=soon', 'created_from'],
+    ['a modified_to that is not a datetime', '?modified_to=2026-13-45', 'modified_to'],
+    ['a created_to with no offset', '?created_to=2026-01-02T00:00:00', 'created_to'],
   ])('rejects %s', async (_case, query, field) => {
     const { status, body } = await list(query)
 

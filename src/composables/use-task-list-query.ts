@@ -1,6 +1,7 @@
 import { computed } from 'vue'
 import { useRoute, useRouter, type LocationQuery, type LocationQueryRaw } from 'vue-router'
 import type { Schemas } from '@/api/client'
+import { isCalendarDay } from '@/time'
 
 export type TaskSort = Schemas['TaskSort']
 type SortOrder = Schemas['SortOrder']
@@ -15,7 +16,18 @@ export interface TaskListQuery {
   order: SortOrder
   offset: number
   limit: number
+  /**
+   * The created and modified date ranges: calendar days (`yyyy-MM-dd`) in
+   * the Timezone, each end inclusive, or null for an open end.
+   */
+  createdFrom: string | null
+  createdTo: string | null
+  modifiedFrom: string | null
+  modifiedTo: string | null
 }
+
+/** The Task List's date range ends, each a calendar day in the Timezone or null. */
+export type DateBoundKey = 'createdFrom' | 'createdTo' | 'modifiedFrom' | 'modifiedTo'
 
 const DEFAULT_TASK_LIST_QUERY: TaskListQuery = {
   q: '',
@@ -24,6 +36,10 @@ const DEFAULT_TASK_LIST_QUERY: TaskListQuery = {
   order: 'desc',
   offset: 0,
   limit: 25,
+  createdFrom: null,
+  createdTo: null,
+  modifiedFrom: null,
+  modifiedTo: null,
 }
 
 export const PAGE_SIZES = [10, 25, 50, 100] as const
@@ -33,9 +49,11 @@ const SORTS: readonly TaskSort[] = ['created_at', 'modified_at', 'column', 'titl
 /**
  * The Task List's view, read from and written to the URL query, so a
  * refresh, the back button or a shared link restores it. The keys match the
- * API's (`q`, `column_id`, `sort`, `order`, `offset`, `limit`). Values left
- * at their defaults stay out of the URL. Other parameters (such as `task`)
- * are kept.
+ * API's (`q`, `column_id`, `sort`, `order`, `offset`, `limit`,
+ * `created_from`, `created_to`, `modified_from`, `modified_to`). A date
+ * bound stays a calendar day in the URL; only the request turns it into a
+ * UTC instant. Values left at their defaults stay out of the URL. Other
+ * parameters (such as `task`) are kept.
  */
 export function useTaskListQuery() {
   const route = useRoute()
@@ -66,6 +84,10 @@ function readQuery(raw: LocationQuery): TaskListQuery {
     const value = text(key)
     return value !== undefined && /^\d+$/.test(value) ? Number(value) : undefined
   }
+  const day = (key: string) => {
+    const value = text(key)
+    return value !== undefined && isCalendarDay(value) ? value : null
+  }
   const sort = text('sort')
   const order = text('order')
   const limit = wholeNumber('limit')
@@ -80,6 +102,10 @@ function readQuery(raw: LocationQuery): TaskListQuery {
       limit !== undefined && (PAGE_SIZES as readonly number[]).includes(limit)
         ? limit
         : defaults.limit,
+    createdFrom: day('created_from'),
+    createdTo: day('created_to'),
+    modifiedFrom: day('modified_from'),
+    modifiedTo: day('modified_to'),
   }
 }
 
@@ -96,5 +122,9 @@ function writeQuery(current: LocationQuery, view: TaskListQuery): LocationQueryR
   set('order', view.order, defaults.order)
   set('offset', view.offset, defaults.offset)
   set('limit', view.limit, defaults.limit)
+  set('created_from', view.createdFrom, defaults.createdFrom)
+  set('created_to', view.createdTo, defaults.createdTo)
+  set('modified_from', view.modifiedFrom, defaults.modifiedFrom)
+  set('modified_to', view.modifiedTo, defaults.modifiedTo)
   return next
 }

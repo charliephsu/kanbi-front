@@ -27,6 +27,22 @@
       />
     </div>
 
+    <div class="row q-col-gutter-md">
+      <q-input
+        v-for="field in dateFields"
+        :key="field.key"
+        class="col-6 col-md-3"
+        type="date"
+        dense
+        outlined
+        stack-label
+        clearable
+        :label="field.label"
+        :model-value="query[field.key] ?? ''"
+        @update:model-value="(day) => setDay(field.key, day)"
+      />
+    </div>
+
     <div v-if="page" class="text-body2">{{ totalLabel }}</div>
 
     <q-table
@@ -73,7 +89,13 @@ import type { QTableColumn, QTableProps } from 'quasar'
 import TaskDialog from '@/components/TaskDialog.vue'
 import { useOpenTask } from '@/composables/use-open-task'
 import { useTaskList } from '@/composables/use-task-list'
-import { PAGE_SIZES, useTaskListQuery, type TaskSort } from '@/composables/use-task-list-query'
+import {
+  PAGE_SIZES,
+  useTaskListQuery,
+  type DateBoundKey,
+  type TaskListQuery,
+  type TaskSort,
+} from '@/composables/use-task-list-query'
 import { useTimezone } from '@/composables/use-timezone'
 import { useBoardStore, type Task } from '@/stores/board-store'
 
@@ -120,6 +142,20 @@ const taskListHeaders: QTableColumn<Task>[] = [
     align: 'left',
   },
 ]
+
+/** The date range pickers. Each picks a calendar day in the Timezone, or none. */
+const dateFields: { key: DateBoundKey; label: string }[] = [
+  { key: 'createdFrom', label: 'Created from' },
+  { key: 'createdTo', label: 'Created to' },
+  { key: 'modifiedFrom', label: 'Modified from' },
+  { key: 'modifiedTo', label: 'Modified to' },
+]
+
+/** A day picked or cleared (the field gives '' or null when cleared). */
+function setDay(key: DateBoundKey, day: string | number | null) {
+  const changes: Partial<TaskListQuery> = { [key]: day === null || day === '' ? null : String(day) }
+  void setQuery(changes)
+}
 
 /** Wait this long after the last keystroke before searching, so typing doesn't flood the server. */
 const SEARCH_DEBOUNCE_MS = 300
