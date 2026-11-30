@@ -81,6 +81,11 @@ import {
 
 defineOptions({ name: 'TaskDialog' })
 
+const emit = defineEmits<{
+  /** The open Task was saved or deleted, so a Task List showing it should refresh. */
+  changed: []
+}>()
+
 const boardStore = useBoardStore()
 const { ensureTimezone, formatInTimezone } = useTimezone()
 const { openTaskId, hasTaskParameter, closeTask } = useOpenTask()
@@ -135,6 +140,7 @@ async function save() {
   try {
     const edited = await boardStore.editTask(saved.id, changes)
     if (task.value?.id === edited.id) show(edited)
+    emit('changed')
   } catch (cause) {
     reportFailure(cause, {
       onValidation: (error) => {
@@ -180,6 +186,7 @@ async function confirmDelete() {
   void closeTask()
   try {
     await boardStore.deleteTask(doomed.id)
+    emit('changed')
   } catch (cause) {
     reportFailure(cause)
   }

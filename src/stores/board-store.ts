@@ -1,5 +1,5 @@
 import { defineStore } from 'pinia'
-import { ref } from 'vue'
+import { computed, ref } from 'vue'
 import { kanbiClient, unwrap, type Schemas } from '@/api/client'
 import { ApiError } from '@/api/errors'
 
@@ -29,6 +29,8 @@ export const useBoardStore = defineStore('board', () => {
   const board = ref<Board | null>(null)
   const loading = ref(false)
   const error = ref<ApiError | null>(null)
+  /** The Board's Columns in order, or none until the Board has loaded. */
+  const columns = computed(() => board.value?.columns ?? [])
 
   // Only the newest fetch may write its result, so a slow, older response
   // never overwrites a newer one.
@@ -268,6 +270,7 @@ export const useBoardStore = defineStore('board', () => {
 
   return {
     board,
+    columns,
     loading,
     error,
     fetchBoard,

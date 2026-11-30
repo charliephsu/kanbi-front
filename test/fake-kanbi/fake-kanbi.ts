@@ -21,6 +21,8 @@ export type TaskCreate = Schemas['TaskCreate']
 export type TaskEdit = Schemas['TaskEdit']
 export type TaskMove = Schemas['TaskMove']
 export type SettingsRead = Schemas['SettingsRead']
+/** One page of the Task List, as `GET /tasks` returns it. */
+export type TaskListResult = Schemas['TaskListPage']
 export type SettingsUpdate = Schemas['SettingsUpdate']
 export type HTTPValidationError = Schemas['HTTPValidationError']
 
@@ -243,6 +245,32 @@ export class FakeKanbi {
         }
         this.state.tasks.push(task)
         return HttpResponse.json<TaskRead>({ ...task }, { status: 201 })
+      }),
+
+      this.route('get', '/tasks', ({ request }) => {
+        const query = readTaskListQuery(new URL(request.url).searchParams)
+        if ('errors' in query) return errorResponse(422, 'Validation failed', query.errors)
+
+        const columnOrder = new Map(this.state.columns.map((c) => [c.id, c.order_index]))
+        const needle = query.q?.toLowerCase()
+        const matches = this.state.tasks
+          .filter(
+            (task) => query.columnIds.length === 0 || query.columnIds.includes(task.column_id),
+          )
+          .filter(
+            (task) =>
+              needle === undefined ||
+              task.title.toLowerCase().includes(needle) ||
+              (task.description ?? '').toLowerCase().includes(needle),
+          )
+          .sort((a, b) => compareTasks(a, b, query.sort, query.order, columnOrder))
+
+        return HttpResponse.json<TaskListResult>({
+          items: matches.slice(query.offset, query.offset + query.limit).map((t) => ({ ...t })),
+          total: matches.length,
+          offset: query.offset,
+          limit: query.limit,
+        })
       }),
 
       this.route('get', '/tasks/{task_id}', ({ params }) => {
@@ -506,6 +534,78 @@ function checkField(
     }
   }
   return null
+}
+
+type TaskSort = Schemas['TaskSort']
+type SortOrder = Schemas['SortOrder']
+const TASK_SORTS: readonly TaskSort[] = ['created_at', 'modified_at', 'column', 'title']
+
+interface TaskListQuery {
+  columnIds: number[]
+  q: string | undefined
+  sort: TaskSort
+  order: SortOrder
+  offset: number
+  limit: number
+}
+
+/** Reads `GET /tasks`'s query parameters with the API's defaults and limits. */
+function readTaskListQuery(params: URLSearchParams): TaskListQuery | { errors: FieldError[] } {
+  const errors: FieldError[] = []
+  const fail = (field: string, msg: string) =>
+    errors.push({ loc: ['query', field], msg, type: 'value_error' })
+
+  const sortParam = params.get('sort') ?? 'modified_at'
+  const sort = TASK_SORTS.find((known) => known === sortParam)
+  if (sort === undefined) fail('sort', `Input should be one of ${TASK_SORTS.join(', ')}`)
+  const order = params.get('order') ?? 'desc'
+  if (order !== 'asc' && order !== 'desc') fail('order', "Input should be 'asc' or 'desc'")
+  const offset = Number(params.get('offset') ?? 0)
+  if (!Number.isInteger(offset) || offset < 0)
+    fail('offset', 'Input should be greater than or equal to 0')
+  const limit = Number(params.get('limit') ?? 50)
+  if (!Number.isInteger(limit) || limit < 1 || limit > 100)
+    fail('limit', 'Input should be between 1 and 100')
+  const columnIds = params.getAll('column_id').map(Number)
+  if (columnIds.some((id) => !Number.isInteger(id)))
+    fail('column_id', 'Input should be a valid integer')
+
+  if (errors.length > 0 || sort === undefined) return { errors }
+  return {
+    columnIds,
+    q: params.get('q') || undefined,
+    sort,
+    order: order as SortOrder,
+    offset,
+    limit,
+  }
+}
+
+/**
+ * The Task List's order. `column` sorts by the Columns' Board order (the
+ * Tasks in one Column keep their Position order); ties fall back to the id.
+ * Assumed: openapi.json doesn't say how the API breaks ties.
+ */
+function compareTasks(
+  a: TaskRead,
+  b: TaskRead,
+  sort: TaskSort,
+  order: SortOrder,
+  columnOrder: Map<number, number>,
+): number {
+  const direction = order === 'asc' ? 1 : -1
+  switch (sort) {
+    case 'column': {
+      const byColumn = (columnOrder.get(a.column_id) ?? 0) - (columnOrder.get(b.column_id) ?? 0)
+      return byColumn !== 0 ? direction * byColumn : a.position - b.position
+    }
+    case 'title':
+      return (
+        direction * a.title.localeCompare(b.title, 'en', { sensitivity: 'base' }) || a.id - b.id
+      )
+    default:
+      return direction * (Date.parse(a[sort]) - Date.parse(b[sort])) || a.id - b.id
+  }
 }
 
 /** The 422 for a `column_id` the fake doesn't hold (openapi.json doesn't say; assumed). */

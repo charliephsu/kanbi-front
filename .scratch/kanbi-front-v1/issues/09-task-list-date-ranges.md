@@ -26,3 +26,8 @@
 
 - `luxon` and `@types/luxon` are now dependencies (the user installed them), and timestamp display already uses Luxon (`src/time.ts`). No install is needed for this ticket.
 - For a range, something like `DateTime.fromISO(day, { zone: timezone }).startOf('day').toUTC().toISO()`, and `.endOf('day')` for the end, handles daylight saving.
+
+### 2026-11-29: note from ticket 08 (agent)
+
+- Add the four date bounds to `TaskListQuery` in `src/composables/use-task-list-query.ts`, with the same key names as the API (`created_from`, `created_to`, `modified_from`, `modified_to`). In the URL, keep the calendar days the user picked (e.g. `2026-12-03`), and turn them into UTC instants only when building the request in `use-task-list.ts`. `setQuery` already resets to the first page on any filter change.
+- The fake's `GET /tasks` doesn't filter by date yet: add it to `readTaskListQuery` and the `/tasks` route in `test/fake-kanbi/fake-kanbi.ts`.

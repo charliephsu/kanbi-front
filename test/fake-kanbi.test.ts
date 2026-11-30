@@ -299,3 +299,110 @@ describe('Fake Kanbi API: Settings', () => {
     expect(fakeKanbi.state.timezone).toBe('Asia/Tokyo')
   })
 })
+
+describe('Fake Kanbi API: the Task List', () => {
+  const BOARD = {
+    columns: [
+      {
+        id: 10,
+        name: 'To do',
+        tasks: [
+          {
+            id: 1,
+            title: 'buy paint',
+            description: 'White gloss',
+            created_at: '2026-01-03T00:00:00Z',
+            modified_at: '2026-02-01T00:00:00Z',
+          },
+          {
+            id: 2,
+            title: 'Book plumber',
+            created_at: '2026-01-01T00:00:00Z',
+            modified_at: '2026-02-03T00:00:00Z',
+          },
+        ],
+      },
+      {
+        id: 20,
+        name: 'Done',
+        tasks: [
+          {
+            id: 3,
+            title: 'Strip wallpaper',
+            description: 'Hall, then PAINT',
+            created_at: '2026-01-02T00:00:00Z',
+            modified_at: '2026-02-02T00:00:00Z',
+          },
+        ],
+      },
+    ],
+  }
+
+  async function list(query = '') {
+    const response = await send('GET', `/tasks${query}`)
+    return { status: response.status, body: (await response.json()) as Record<string, unknown> }
+  }
+
+  function ids(body: Record<string, unknown>): number[] {
+    return (body.items as { id: number }[]).map((task) => task.id)
+  }
+
+  it('lists every Task, most recently modified first, 50 to a page by default', async () => {
+    fakeKanbi.seed(BOARD)
+
+    const { status, body } = await list()
+
+    expect(status).toBe(200)
+    expect(ids(body)).toEqual([2, 3, 1])
+    expect(body).toMatchObject({ total: 3, offset: 0, limit: 50 })
+  })
+
+  it('searches titles and descriptions, ignoring case', async () => {
+    fakeKanbi.seed(BOARD)
+
+    expect(ids((await list('?q=paint')).body)).toEqual([3, 1])
+  })
+
+  it('filters to Columns', async () => {
+    fakeKanbi.seed(BOARD)
+
+    expect(ids((await list('?column_id=10')).body)).toEqual([2, 1])
+    expect(ids((await list('?column_id=10&column_id=20')).body)).toHaveLength(3)
+  })
+
+  it.each([
+    ['created_at', 'asc', [2, 3, 1]],
+    ['created_at', 'desc', [1, 3, 2]],
+    ['modified_at', 'asc', [1, 3, 2]],
+    ['title', 'asc', [2, 1, 3]],
+    ['title', 'desc', [3, 1, 2]],
+    ['column', 'asc', [1, 2, 3]],
+    ['column', 'desc', [3, 1, 2]],
+  ])('sorts by %s %s', async (sort, order, expected) => {
+    fakeKanbi.seed(BOARD)
+
+    expect(ids((await list(`?sort=${sort}&order=${order}`)).body)).toEqual(expected)
+  })
+
+  it('pages, counting every match in the total', async () => {
+    fakeKanbi.seed(BOARD)
+
+    const { body } = await list('?sort=title&order=asc&offset=1&limit=1')
+
+    expect(ids(body)).toEqual([1])
+    expect(body).toMatchObject({ total: 3, offset: 1, limit: 1 })
+  })
+
+  it.each([
+    ['an unknown sort', '?sort=position', 'sort'],
+    ['an unknown order', '?order=up', 'order'],
+    ['a limit over 100', '?limit=101', 'limit'],
+    ['a limit of 0', '?limit=0', 'limit'],
+    ['a negative offset', '?offset=-1', 'offset'],
+  ])('rejects %s', async (_case, query, field) => {
+    const { status, body } = await list(query)
+
+    expect(status).toBe(422)
+    expect((body.errors as { loc: unknown[] }[]).map((e) => e.loc.at(-1))).toContain(field)
+  })
+})

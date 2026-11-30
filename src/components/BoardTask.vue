@@ -52,7 +52,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed } from 'vue'
+import { storeToRefs } from 'pinia'
 import { useOpenTask } from '@/composables/use-open-task'
 import { reportFailure } from '@/notify'
 import { isPlaceholder, useBoardStore, type Task } from '@/stores/board-store'
@@ -63,7 +63,7 @@ const props = defineProps<{ task: Task }>()
 
 const { openTask } = useOpenTask()
 const boardStore = useBoardStore()
-const columns = computed(() => boardStore.board?.columns ?? [])
+const { columns } = storeToRefs(boardStore)
 
 /** Moves this Task to the bottom of a Column. */
 async function moveTo(columnId: number) {
