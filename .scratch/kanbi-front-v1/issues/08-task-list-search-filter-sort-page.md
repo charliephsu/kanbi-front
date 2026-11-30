@@ -16,3 +16,11 @@
 - [ ] Clicking a row (or pressing Enter on it) opens the Task dialog with `?task=<id>`. Edits and deletes made there show in the table.
 - [ ] The fake backend does the Task List's search, Column filter, sorting and paging on the server side and returns `{items, total, offset, limit}`.
 - [ ] Vitest page tests cover the search debounce, the Column filter, each sort, paging, the total, the URL round trip and opening the dialog from a row.
+
+## Comments
+
+### 2026-11-29: note from ticket 05 (agent)
+
+- Mount `<TaskDialog />` in `TaskListPage` and open rows with `useOpenTask().openTask(id)`. It keeps the rest of the query (`replace`), so the Task List's URL state survives.
+- The dialog reads the Column name from `boardStore.board`, which the Task List page doesn't load. Load the Columns there (or have the dialog fetch the Board when it's missing), or the Column fact shows blank.
+- `boardStore.editTask` and `deleteTask` work for Tasks that aren't on the Board. To keep the Task List accurate (US 56), refetch the page after a dialog change, or update the row from the returned Task.

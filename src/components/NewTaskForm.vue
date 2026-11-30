@@ -43,7 +43,12 @@ import type { QBtn } from 'quasar'
 import { fieldErrorMessage, type ApiError } from '@/api/errors'
 import { reportFailure } from '@/notify'
 import { useBoardStore, type NewTask } from '@/stores/board-store'
-import { isBlank, tooLongError } from '@/text-rules'
+import {
+  descriptionToSend,
+  hasFieldErrors,
+  taskFieldErrors,
+  type TaskFieldErrors,
+} from '@/task-fields'
 
 defineOptions({ name: 'NewTaskForm' })
 
@@ -54,23 +59,16 @@ const addButton = useTemplateRef<QBtn>('addButton')
 const open = ref(false)
 const title = ref('')
 const description = ref('')
-const errors = reactive<{ title: string | null; description: string | null }>({
+const errors = reactive<TaskFieldErrors>({
   title: null,
   description: null,
 })
 /** A problem the server reported that isn't about one of the fields. */
 const formError = ref<string | null>(null)
 
-/** `TaskCreate`'s limits in openapi.json. */
-const MAX_TITLE_LENGTH = 200
-const MAX_DESCRIPTION_LENGTH = 10_000
-
 function checkFields(): boolean {
-  errors.title = isBlank(title.value)
-    ? 'Enter a title'
-    : tooLongError(title.value, MAX_TITLE_LENGTH)
-  errors.description = tooLongError(description.value, MAX_DESCRIPTION_LENGTH)
-  return errors.title === null && errors.description === null
+  Object.assign(errors, taskFieldErrors(title.value, description.value))
+  return !hasFieldErrors(errors)
 }
 
 /** Empties and closes the form, and puts focus back on "Add a Task". */
@@ -121,7 +119,7 @@ async function submit() {
   if (!checkFields()) return
   const typed: NewTask = {
     title: title.value,
-    description: description.value === '' ? null : description.value,
+    description: descriptionToSend(description.value),
   }
   void closeForm()
   try {

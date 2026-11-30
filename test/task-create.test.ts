@@ -3,7 +3,7 @@ import type { DOMWrapper } from '@vue/test-utils'
 import { http, HttpResponse } from 'msw'
 import { boardOnScreen, columnAt } from './board-screen'
 import { FAKE_API_BASE_URL, fakeKanbi, fakeKanbiServer } from './fake-kanbi'
-import { clickButton, eventually, mountApp, toastsOnScreen } from './harness'
+import { clickButton, eventually, fieldError, mountApp, toastsOnScreen } from './harness'
 
 const BOARD = {
   columns: [
@@ -34,23 +34,9 @@ async function openAddForm(column: DOMWrapper<Element>) {
   return formFields(column)
 }
 
-/**
- * The error message tied to the field with this label, found the way a
- * screen reader finds it (`aria-errormessage`), or null when it has none.
- */
-function fieldError(column: DOMWrapper<Element>, label: string): string | null {
-  const field = column.get(`[aria-label="${label}"]`)
-  if (field.attributes('aria-invalid') !== 'true') return null
-  const messageId = field.attributes('aria-errormessage')
-  return messageId === undefined ? null : (document.getElementById(messageId)?.textContent ?? null)
-}
-
 /** The Tasks the fake server holds in this Column, top to bottom. */
 function tasksOnServer(columnId: number) {
-  return fakeKanbi.state.tasks
-    .filter((task) => task.column_id === columnId)
-    .sort((a, b) => a.position - b.position)
-    .map(({ title, description }) => ({ title, description }))
+  return fakeKanbi.tasksIn(columnId).map(({ title, description }) => ({ title, description }))
 }
 
 describe('Creating a Task', () => {

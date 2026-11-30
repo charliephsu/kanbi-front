@@ -18,6 +18,8 @@ export type ErrorResponse = Schemas['ErrorResponse']
 export type FieldError = Schemas['FieldError']
 export type ColumnRename = Schemas['ColumnRename']
 export type TaskCreate = Schemas['TaskCreate']
+export type TaskEdit = Schemas['TaskEdit']
+export type HTTPValidationError = Schemas['HTTPValidationError']
 
 /** What the fake holds: one Board (or none), its Columns and every Task. */
 export interface FakeKanbiState {
@@ -160,6 +162,13 @@ export class FakeKanbi {
     this.failures = []
   }
 
+  /** The Tasks the fake holds in this Column, top to bottom. */
+  tasksIn(columnId: number): TaskRead[] {
+    return this.state.tasks
+      .filter((task) => task.column_id === columnId)
+      .sort((a, b) => a.position - b.position)
+  }
+
   /** The Board as `GET /board` would return it right now. */
   currentBoard(): BoardRead | null {
     const { board } = this.state
@@ -233,7 +242,74 @@ export class FakeKanbi {
         this.state.tasks.push(task)
         return HttpResponse.json<TaskRead>({ ...task }, { status: 201 })
       }),
+
+      this.route('get', '/tasks/{task_id}', ({ params }) => {
+        const task = this.taskFromPath(params.task_id)
+        if (task instanceof Response) return task
+        return HttpResponse.json<TaskRead>({ ...task })
+      }),
+
+      this.route('patch', '/tasks/{task_id}', async ({ params, request }) => {
+        const task = this.taskFromPath(params.task_id)
+        if (task instanceof Response) return task
+
+        const body: unknown = await request.json()
+        const errors = checkBody(body, TASK_EDIT_RULES)
+        const edit = body as TaskEdit
+        if (errors.length === 0 && edit.title === undefined && edit.description === undefined) {
+          errors.push({
+            loc: ['body'],
+            msg: 'Send at least one field to change',
+            type: 'value_error',
+          })
+        }
+        if (errors.length > 0) return errorResponse(422, 'Validation failed', errors)
+
+        if (edit.title !== undefined && edit.title !== null) task.title = edit.title
+        if (edit.description !== undefined) task.description = edit.description
+        task.modified_at = new Date().toISOString()
+        return HttpResponse.json<TaskRead>({ ...task })
+      }),
+
+      this.route('delete', '/tasks/{task_id}', ({ params }) => {
+        const task = this.taskFromPath(params.task_id)
+        if (task instanceof Response) return task
+
+        this.state.tasks = this.state.tasks.filter((t) => t.id !== task.id)
+        this.renumber(task.column_id)
+        return new HttpResponse(null, { status: 204 })
+      }),
     ]
+  }
+
+  /**
+   * The Task a `/tasks/{task_id}` request names, or the response to send
+   * instead: FastAPI's own 422 for an id that isn't a number, or a 404.
+   */
+  private taskFromPath(taskId: unknown): TaskRead | Response {
+    const id = Number(taskId)
+    if (typeof taskId !== 'string' || !/^-?\d+$/.test(taskId)) {
+      return HttpResponse.json<HTTPValidationError>(
+        {
+          detail: [
+            {
+              loc: ['path', 'task_id'],
+              msg: 'Input should be a valid integer, unable to parse string as an integer',
+              type: 'int_parsing',
+            },
+          ],
+        },
+        { status: 422 },
+      )
+    }
+    return this.state.tasks.find((task) => task.id === id) ?? errorResponse(404, 'Task not found')
+  }
+
+  /** Re-numbers a Column's Positions from zero, keeping their order. */
+  private renumber(columnId: number): void {
+    this.tasksIn(columnId).forEach((task, position) => {
+      task.position = position
+    })
   }
 
   private firstColumn(): ColumnSummary | undefined {
@@ -297,6 +373,12 @@ const TASK_CREATE_RULES: Record<string, FieldRule> = {
   title: { type: 'string', required: true, minLength: 1, maxLength: 200 },
   description: { type: 'string', nullable: true, maxLength: 10_000 },
   column_id: { type: 'integer', nullable: true },
+}
+
+/** `TaskEdit` in openapi.json: the title may be left out but never `null`. */
+const TASK_EDIT_RULES: Record<string, FieldRule> = {
+  title: { type: 'string', minLength: 1, maxLength: 200 },
+  description: { type: 'string', nullable: true, maxLength: 10_000 },
 }
 
 /**

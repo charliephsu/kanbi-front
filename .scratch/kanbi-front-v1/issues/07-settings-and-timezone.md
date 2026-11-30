@@ -13,3 +13,10 @@
 - [ ] Changing the Timezone updates the visible timestamps without a reload.
 - [ ] The fake backend stores the Timezone, and rejects any field other than `timezone`.
 - [ ] Vitest page tests cover loading, changing the Timezone with the dialog timestamps re-rendering, a non-UTC zone, and rollback on failure.
+
+## Comments
+
+### 2026-11-29: note from ticket 05 (agent)
+
+- Every timestamp goes through `formatTimestamp(iso, timeZone)` in `src/time.ts`. `TaskDialog.vue` passes a `timeZone = 'UTC'` constant for now: switch it to the Settings store's Timezone.
+- `formatTimestamp` uses `Intl.DateTimeFormat`, which is fine for display. The spec asks for a time zone library (date-fns-tz or Luxon) for the date-range maths, so decide here whether formatting should use it too.

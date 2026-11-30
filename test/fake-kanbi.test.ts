@@ -5,11 +5,11 @@
 import { describe, expect, it } from 'vitest'
 import { FAKE_API_BASE_URL, FAKE_API_KEY, fakeKanbi } from './fake-kanbi'
 
-function send(method: 'POST' | 'PATCH', path: string, body: unknown) {
+function send(method: 'GET' | 'POST' | 'PATCH' | 'DELETE', path: string, body?: unknown) {
   return fetch(`${FAKE_API_BASE_URL}/api/v1${path}`, {
     method,
     headers: { 'X-API-Key': FAKE_API_KEY, 'Content-Type': 'application/json' },
-    body: JSON.stringify(body),
+    body: body === undefined ? null : JSON.stringify(body),
   })
 }
 
@@ -99,5 +99,93 @@ describe('Fake Kanbi API: creating a Task', () => {
     const { errors } = (await response.json()) as { errors: { loc: unknown[] }[] }
     expect(errors.map((error) => error.loc)).toContainEqual(['body', field])
     expect(fakeKanbi.state.tasks).toHaveLength(1)
+  })
+})
+
+describe('Fake Kanbi API: one Task', () => {
+  const SEEDED_AT = '2026-01-05T09:30:00Z'
+  const BOARD = {
+    columns: [
+      {
+        id: 10,
+        name: 'To do',
+        tasks: [
+          { id: 1, title: 'Buy paint', description: 'White', created_at: SEEDED_AT },
+          { id: 2, title: 'Book plumber' },
+          { id: 3, title: 'Fix door' },
+        ],
+      },
+    ],
+  }
+
+  /** Each Task the fake holds in the Column, as `id@position`, top to bottom. */
+  function positions(): string[] {
+    return fakeKanbi.tasksIn(10).map((task) => `${task.id}@${task.position}`)
+  }
+
+  it('gets a Task, or answers 404 for one it does not hold', async () => {
+    fakeKanbi.seed(BOARD)
+
+    const found = await send('GET', '/tasks/1')
+    expect(found.status).toBe(200)
+    expect(await found.json()).toMatchObject({ id: 1, title: 'Buy paint', column_id: 10 })
+
+    expect((await send('GET', '/tasks/99')).status).toBe(404)
+  })
+
+  it("answers a non-numeric id with FastAPI's own 422 shape", async () => {
+    const response = await send('GET', '/tasks/abc')
+
+    expect(response.status).toBe(422)
+    expect(await response.json()).toMatchObject({ detail: [{ loc: ['path', 'task_id'] }] })
+  })
+
+  it('changes only the fields sent, and moves modified_at on', async () => {
+    fakeKanbi.seed(BOARD)
+
+    const response = await send('PATCH', '/tasks/1', { title: 'Buy white paint' })
+
+    expect(response.status).toBe(200)
+    const task = (await response.json()) as Record<string, unknown>
+    expect(task).toMatchObject({ title: 'Buy white paint', description: 'White' })
+    expect(task.created_at).toBe(SEEDED_AT)
+    expect(Date.parse(task.modified_at as string)).toBeGreaterThan(Date.parse(SEEDED_AT))
+  })
+
+  it('clears the description when sent null', async () => {
+    fakeKanbi.seed(BOARD)
+
+    await send('PATCH', '/tasks/1', { description: null })
+
+    expect(fakeKanbi.state.tasks.find((t) => t.id === 1)).toMatchObject({
+      title: 'Buy paint',
+      description: null,
+    })
+  })
+
+  it.each([
+    ['no fields', {}, 'body'],
+    ['a null title', { title: null }, 'title'],
+    ['an empty title', { title: '' }, 'title'],
+    ['an unknown field', { column_id: 10 }, 'column_id'],
+  ])('rejects an edit with %s', async (_case, body, field) => {
+    fakeKanbi.seed(BOARD)
+
+    const response = await send('PATCH', '/tasks/1', body)
+
+    expect(response.status).toBe(422)
+    const { errors } = (await response.json()) as { errors: { loc: unknown[] }[] }
+    expect(errors.map((e) => e.loc.at(-1))).toContain(field)
+    expect(fakeKanbi.state.tasks.find((t) => t.id === 1)?.title).toBe('Buy paint')
+  })
+
+  it('deletes a Task and moves the Tasks below it up', async () => {
+    fakeKanbi.seed(BOARD)
+
+    const response = await send('DELETE', '/tasks/1')
+
+    expect(response.status).toBe(204)
+    expect(positions()).toEqual(['2@0', '3@1'])
+    expect((await send('DELETE', '/tasks/1')).status).toBe(404)
   })
 })

@@ -22,6 +22,8 @@
       <div class="text-h6">The Board couldn't be loaded</div>
       <q-btn color="primary" label="Retry" @click="boardStore.fetchBoard()" />
     </div>
+
+    <TaskDialog />
   </q-page>
 </template>
 
@@ -29,6 +31,7 @@
 import { storeToRefs } from 'pinia'
 import { onMounted } from 'vue'
 import BoardColumn from '@/components/BoardColumn.vue'
+import TaskDialog from '@/components/TaskDialog.vue'
 import { useRefetchOnVisible } from '@/composables/use-refetch-on-visible'
 import { useBoardStore } from '@/stores/board-store'
 

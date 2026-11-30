@@ -3,7 +3,7 @@
  * talking to the fake Kanbi API over HTTP. Tests drive it the way a user
  * would and check what is on screen.
  */
-import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
+import { flushPromises, mount, type DOMWrapper, type VueWrapper } from '@vue/test-utils'
 import { createPinia } from 'pinia'
 import { Notify, Quasar } from 'quasar'
 import { createMemoryHistory } from 'vue-router'
@@ -63,23 +63,38 @@ function setVisibility(state: DocumentVisibilityState): void {
   document.dispatchEvent(new Event('visibilitychange'))
 }
 
-/** Clicks the button whose visible text is `label`, as a user would. */
+/**
+ * Clicks the button named `label`, as a user would: by its visible text, or
+ * by its `aria-label` when it shows only an icon.
+ */
 export async function clickButton(
   wrapper: Pick<VueWrapper, 'findAll'>,
   label: string,
 ): Promise<void> {
-  const button = wrapper.findAll('button').find((b) => b.text().trim() === label)
+  const button = wrapper
+    .findAll('button')
+    .find((b) => b.attributes('aria-label') === label || b.text().trim() === label)
   if (button === undefined) throw new Error(`No "${label}" button on screen`)
   await button.trigger('click')
 }
 
 /**
  * The text of every toast on screen, as one string. Toasts live outside the
- * app's root element, and they outlast a test, so give each test's server
- * detail its own wording.
+ * app's root element. Each test starts with none (see setup.ts).
  */
 export function toastsOnScreen(): string {
   return [...document.querySelectorAll('[role="alert"]')]
     .map((toast) => toast.textContent ?? '')
     .join('\n')
+}
+
+/**
+ * The error message tied to the field with this label, found the way a
+ * screen reader finds it (`aria-errormessage`), or null when it has none.
+ */
+export function fieldError(within: DOMWrapper<Element>, label: string): string | null {
+  const field = within.get(`[aria-label="${label}"]`)
+  if (field.attributes('aria-invalid') !== 'true') return null
+  const messageId = field.attributes('aria-errormessage')
+  return messageId === undefined ? null : (document.getElementById(messageId)?.textContent ?? null)
 }

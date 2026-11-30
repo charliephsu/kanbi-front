@@ -12,6 +12,18 @@ export interface NewTask {
   description: string | null
 }
 
+/** Changes to a Task's fields. Only the fields present are sent; `null` clears the description. */
+export interface TaskChanges {
+  title?: string
+  description?: string | null
+}
+
+/** Whether this is a Task still being created, not yet saved by the server. */
+export function isPlaceholder(task: Task): boolean {
+  // Placeholder Tasks get negative ids, which the server never uses.
+  return task.id < 0
+}
+
 /** Holds the Board, with its Columns in order and each Column's Tasks in Position order. */
 export const useBoardStore = defineStore('board', () => {
   const board = ref<Board | null>(null)
@@ -75,7 +87,7 @@ export const useBoardStore = defineStore('board', () => {
     if (column !== undefined) column.name = name
   }
 
-  // Placeholder Tasks get negative ids, which the server never uses.
+  // Counts down from -1: see isPlaceholder().
   let lastPlaceholderId = 0
 
   /**
@@ -126,7 +138,96 @@ export const useBoardStore = defineStore('board', () => {
     if (tasks !== undefined && index !== -1) tasks.splice(index, 1, ...replacement)
   }
 
-  return { board, loading, error, fetchBoard, renameColumn, createTask }
+  /** The Task with this id wherever it is on the Board, if the Board holds it. */
+  function findTask(taskId: number): Task | undefined {
+    for (const column of board.value?.columns ?? []) {
+      const task = column.tasks.find((t) => t.id === taskId)
+      if (task !== undefined) return task
+    }
+    return undefined
+  }
+
+  /**
+   * Edits a Task, showing the change on the Board at once, and returns the
+   * server's Task. If the server refuses, the Board goes back to how it was
+   * and the error is rethrown. Works for Tasks not on the Board too.
+   */
+  async function editTask(taskId: number, changes: TaskChanges): Promise<Task> {
+    const onBoard = findTask(taskId)
+    const before = onBoard === undefined ? undefined : { ...onBoard }
+    if (onBoard !== undefined) Object.assign(onBoard, changes)
+
+    try {
+      const edited = await unwrap(
+        kanbiClient.PATCH('/api/v1/tasks/{task_id}', {
+          params: { path: { task_id: taskId } },
+          body: changes,
+        }),
+      )
+      replaceTask(edited.column_id, taskId, edited)
+      return edited
+    } catch (cause) {
+      if (before !== undefined) replaceTask(before.column_id, taskId, before)
+      throw cause
+    }
+  }
+
+  /**
+   * Deletes a Task, taking it off the Board at once and moving the Tasks
+   * below it up. If the server refuses, it goes back where it was and the
+   * error is rethrown; if the server says it was already gone, it stays off.
+   */
+  async function deleteTask(taskId: number): Promise<void> {
+    const onBoard = findTask(taskId)
+    const position = onBoard === undefined ? -1 : tasksIn(onBoard.column_id).indexOf(onBoard)
+    if (onBoard !== undefined) {
+      removeTask(onBoard.column_id, taskId)
+      renumber(onBoard.column_id)
+    }
+
+    try {
+      await unwrap(
+        kanbiClient.DELETE('/api/v1/tasks/{task_id}', { params: { path: { task_id: taskId } } }),
+      )
+    } catch (cause) {
+      const alreadyGone = cause instanceof ApiError && cause.kind === 'not-found'
+      if (onBoard !== undefined && !alreadyGone) {
+        tasksIn(onBoard.column_id).splice(position, 0, onBoard)
+        renumber(onBoard.column_id)
+      }
+      throw cause
+    }
+  }
+
+  function tasksIn(columnId: number): Task[] {
+    return findColumn(columnId)?.tasks ?? []
+  }
+
+  /** Numbers a Column's Positions from zero, top to bottom, as the API does. */
+  function renumber(columnId: number): void {
+    tasksIn(columnId).forEach((task, position) => {
+      task.position = position
+    })
+  }
+
+  /** Gets one Task from the server, whether or not it is on the Board. */
+  function fetchTask(taskId: number): Promise<Task> {
+    return unwrap(
+      kanbiClient.GET('/api/v1/tasks/{task_id}', { params: { path: { task_id: taskId } } }),
+    )
+  }
+
+  return {
+    board,
+    loading,
+    error,
+    fetchBoard,
+    renameColumn,
+    createTask,
+    fetchTask,
+    editTask,
+    deleteTask,
+  }
 })
 
 function inBoardOrder(board: Board): Board {
