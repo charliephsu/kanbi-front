@@ -64,7 +64,10 @@ function setVisibility(state: DocumentVisibilityState): void {
 }
 
 /** Clicks the button whose visible text is `label`, as a user would. */
-export async function clickButton(wrapper: VueWrapper, label: string): Promise<void> {
+export async function clickButton(
+  wrapper: Pick<VueWrapper, 'findAll'>,
+  label: string,
+): Promise<void> {
   const button = wrapper.findAll('button').find((b) => b.text().trim() === label)
   if (button === undefined) throw new Error(`No "${label}" button on screen`)
   await button.trigger('click')

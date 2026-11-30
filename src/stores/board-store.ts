@@ -6,6 +6,11 @@ import { ApiError } from '@/api/errors'
 export type Task = Schemas['TaskRead']
 export type Column = Schemas['ColumnRead']
 export type Board = Schemas['BoardRead']
+/** What the user enters for a new Task. */
+export interface NewTask {
+  title: string
+  description: string | null
+}
 
 /** Holds the Board, with its Columns in order and each Column's Tasks in Position order. */
 export const useBoardStore = defineStore('board', () => {
@@ -70,7 +75,58 @@ export const useBoardStore = defineStore('board', () => {
     if (column !== undefined) column.name = name
   }
 
-  return { board, loading, error, fetchBoard, renameColumn }
+  // Placeholder Tasks get negative ids, which the server never uses.
+  let lastPlaceholderId = 0
+
+  /**
+   * Adds a placeholder Task at the bottom of a Column at once, then swaps in
+   * the server's Task. If the server refuses, the placeholder goes and the
+   * error is rethrown.
+   */
+  async function createTask(columnId: number, fields: NewTask): Promise<void> {
+    const column = findColumn(columnId)
+    if (column === undefined) return
+    const now = new Date().toISOString()
+    const placeholder: Task = {
+      id: --lastPlaceholderId,
+      column_id: columnId,
+      position: column.tasks.length,
+      title: fields.title,
+      description: fields.description,
+      created_at: now,
+      modified_at: now,
+    }
+    column.tasks.push(placeholder)
+
+    try {
+      const created = await unwrap(
+        kanbiClient.POST('/api/v1/tasks', { body: { ...fields, column_id: columnId } }),
+      )
+      replaceTask(columnId, placeholder.id, created)
+    } catch (cause) {
+      removeTask(columnId, placeholder.id)
+      throw cause
+    }
+  }
+
+  /** Puts `task` where the Task with `taskId` is in this Column. */
+  function replaceTask(columnId: number, taskId: number, task: Task): void {
+    spliceTask(columnId, taskId, task)
+  }
+
+  /** Takes the Task with `taskId` out of this Column. */
+  function removeTask(columnId: number, taskId: number): void {
+    spliceTask(columnId, taskId)
+  }
+
+  function spliceTask(columnId: number, taskId: number, ...replacement: Task[]): void {
+    // Look the Column up again: a refetch may have replaced the Board meanwhile.
+    const tasks = findColumn(columnId)?.tasks
+    const index = tasks?.findIndex((t) => t.id === taskId) ?? -1
+    if (tasks !== undefined && index !== -1) tasks.splice(index, 1, ...replacement)
+  }
+
+  return { board, loading, error, fetchBoard, renameColumn, createTask }
 })
 
 function inBoardOrder(board: Board): Board {

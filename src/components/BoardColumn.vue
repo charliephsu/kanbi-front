@@ -32,14 +32,17 @@
     <div class="column no-wrap q-gutter-y-sm">
       <BoardTask v-for="task in column.tasks" :key="task.id" :task="task" />
     </div>
+    <NewTaskForm class="q-mt-sm" :column-id="column.id" />
   </section>
 </template>
 
 <script setup lang="ts">
 import { computed, nextTick, ref, useTemplateRef } from 'vue'
 import BoardTask from './BoardTask.vue'
-import { ApiError, fieldErrorMessage } from '@/api/errors'
-import { showErrorToast } from '@/notify'
+import NewTaskForm from './NewTaskForm.vue'
+import { fieldErrorMessage } from '@/api/errors'
+import { reportFailure } from '@/notify'
+import { isBlank, tooLongError } from '@/text-rules'
 import { useBoardStore, type Column } from '@/stores/board-store'
 
 defineOptions({ name: 'BoardColumn' })
@@ -91,30 +94,23 @@ async function saveName({ fromKeyboard }: { fromKeyboard: boolean }) {
   }
 }
 
-/** Reopens the field on a 422 so the name can be fixed; otherwise toasts. */
+/** Reopens the field on a 422 so the name can be fixed. */
 function handleRenameFailure(cause: unknown, rejectedName: string) {
-  if (!(cause instanceof ApiError)) throw cause
-  if (cause.kind === 'validation') {
-    draftName.value = rejectedName
-    nameError.value = fieldErrorMessage(cause, 'name') ?? cause.detail
-    renaming.value = true
-  } else if (cause.kind === 'not-found') {
-    showErrorToast(cause.detail)
-  }
-  // Server errors, a rejected key and an unreachable server are handled app-wide.
+  reportFailure(cause, {
+    onValidation: (error) => {
+      draftName.value = rejectedName
+      nameError.value = fieldErrorMessage(error, 'name') ?? error.detail
+      renaming.value = true
+    },
+  })
 }
 
 const MAX_COLUMN_NAME_LENGTH = 50
 
 /** Why the server would refuse this name, or `null` when it's fine. */
 function columnNameError(name: string): string | null {
-  if (name.trim() === '') return 'Enter a name for the Column'
-  // Count characters as the server does (code points), so an emoji is one.
-  const length = [...name].length
-  if (length > MAX_COLUMN_NAME_LENGTH) {
-    return `Use ${MAX_COLUMN_NAME_LENGTH} characters or fewer (this is ${length})`
-  }
-  return null
+  if (isBlank(name)) return 'Enter a name for the Column'
+  return tooLongError(name, MAX_COLUMN_NAME_LENGTH)
 }
 </script>
 

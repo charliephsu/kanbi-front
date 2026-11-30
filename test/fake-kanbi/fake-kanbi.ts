@@ -17,6 +17,7 @@ export type TaskRead = Schemas['TaskRead']
 export type ErrorResponse = Schemas['ErrorResponse']
 export type FieldError = Schemas['FieldError']
 export type ColumnRename = Schemas['ColumnRename']
+export type TaskCreate = Schemas['TaskCreate']
 
 /** What the fake holds: one Board (or none), its Columns and every Task. */
 export interface FakeKanbiState {
@@ -196,13 +197,47 @@ export class FakeKanbi {
         if (column === undefined) return errorResponse(404, 'Column not found')
 
         const body: unknown = await request.json()
-        const errors = checkColumnRename(body)
+        const errors = checkBody(body, COLUMN_RENAME_RULES)
         if (errors.length > 0) return errorResponse(422, 'Validation failed', errors)
 
         column.name = (body as ColumnRename).name
         return HttpResponse.json<ColumnSummary>({ ...column })
       }),
+
+      this.route('post', '/tasks', async ({ request }) => {
+        const body: unknown = await request.json()
+        const errors = checkBody(body, TASK_CREATE_RULES)
+        if (errors.length > 0) return errorResponse(422, 'Validation failed', errors)
+
+        const { title, description, column_id } = body as TaskCreate
+        const column =
+          column_id === undefined || column_id === null
+            ? this.firstColumn()
+            : this.state.columns.find((c) => c.id === column_id)
+        if (column === undefined) {
+          return errorResponse(422, 'Validation failed', [
+            { loc: ['body', 'column_id'], msg: 'Column not found', type: 'value_error' },
+          ])
+        }
+
+        const now = new Date().toISOString()
+        const task: TaskRead = {
+          id: this.takeId(),
+          column_id: column.id,
+          position: this.state.tasks.filter((t) => t.column_id === column.id).length,
+          title,
+          description: description ?? null,
+          created_at: now,
+          modified_at: now,
+        }
+        this.state.tasks.push(task)
+        return HttpResponse.json<TaskRead>({ ...task }, { status: 201 })
+      }),
     ]
+  }
+
+  private firstColumn(): ColumnSummary | undefined {
+    return [...this.state.columns].sort((a, b) => a.order_index - b.order_index)[0]
   }
 
   private takeId(): number {
@@ -242,38 +277,86 @@ export class FakeKanbi {
   }
 }
 
-/** `ColumnRename.name`'s `maxLength` in openapi.json, counted in code points as Pydantic does. */
-const MAX_COLUMN_NAME_LENGTH = 50
+/** One field's rules, as openapi.json states them for a request body. */
+interface FieldRule {
+  type: 'string' | 'integer'
+  required?: boolean
+  nullable?: boolean
+  /** Counted in code points, as Pydantic does. */
+  minLength?: number
+  maxLength?: number
+}
 
-/** The API's rules for `ColumnRename`: only `name`, 1 to 50 characters. */
-function checkColumnRename(body: unknown): FieldError[] {
+/** `ColumnRename` in openapi.json. */
+const COLUMN_RENAME_RULES: Record<string, FieldRule> = {
+  name: { type: 'string', required: true, minLength: 1, maxLength: 50 },
+}
+
+/** `TaskCreate` in openapi.json. */
+const TASK_CREATE_RULES: Record<string, FieldRule> = {
+  title: { type: 'string', required: true, minLength: 1, maxLength: 200 },
+  description: { type: 'string', nullable: true, maxLength: 10_000 },
+  column_id: { type: 'integer', nullable: true },
+}
+
+/**
+ * Checks a request body the way the API's Pydantic models do: only the
+ * listed fields (`additionalProperties: false`), each of its type and length.
+ */
+function checkBody(body: unknown, rules: Record<string, FieldRule>): FieldError[] {
   if (typeof body !== 'object' || body === null || Array.isArray(body)) {
     return [{ loc: ['body'], msg: 'Input should be an object', type: 'model_type' }]
   }
-  const errors: FieldError[] = Object.keys(body)
-    .filter((field) => field !== 'name')
+  const fields = body as Record<string, unknown>
+  const errors: FieldError[] = Object.keys(fields)
+    .filter((field) => !(field in rules))
     .map((field) => ({
       loc: ['body', field],
       msg: 'Extra inputs are not permitted',
       type: 'extra_forbidden',
     }))
-  const { name } = body as Record<string, unknown>
-  if (typeof name !== 'string') {
-    errors.push({ loc: ['body', 'name'], msg: 'Field required', type: 'missing' })
-  } else if ([...name].length < 1) {
-    errors.push({
-      loc: ['body', 'name'],
-      msg: 'String should have at least 1 character',
-      type: 'string_too_short',
-    })
-  } else if ([...name].length > MAX_COLUMN_NAME_LENGTH) {
-    errors.push({
-      loc: ['body', 'name'],
-      msg: 'String should have at most 50 characters',
-      type: 'string_too_long',
-    })
+
+  for (const [field, rule] of Object.entries(rules)) {
+    const error = checkField(fields[field], field in fields, rule)
+    if (error !== null) errors.push({ loc: ['body', field], ...error })
   }
   return errors
+}
+
+function checkField(
+  value: unknown,
+  present: boolean,
+  rule: FieldRule,
+): { msg: string; type: string } | null {
+  if (!present) return rule.required ? { msg: 'Field required', type: 'missing' } : null
+  if (value === null) {
+    if (rule.nullable) return null
+    return rule.type === 'integer'
+      ? { msg: 'Input should be a valid integer', type: 'int_type' }
+      : { msg: 'Input should be a valid string', type: 'string_type' }
+  }
+  if (rule.type === 'integer') {
+    return Number.isInteger(value)
+      ? null
+      : { msg: 'Input should be a valid integer', type: 'int_type' }
+  }
+  if (typeof value !== 'string') {
+    return { msg: 'Input should be a valid string', type: 'string_type' }
+  }
+  const length = [...value].length
+  if (rule.minLength !== undefined && length < rule.minLength) {
+    return {
+      msg: `String should have at least ${rule.minLength} character${rule.minLength === 1 ? '' : 's'}`,
+      type: 'string_too_short',
+    }
+  }
+  if (rule.maxLength !== undefined && length > rule.maxLength) {
+    return {
+      msg: `String should have at most ${rule.maxLength} characters`,
+      type: 'string_too_long',
+    }
+  }
+  return null
 }
 
 function errorResponse(status: number, detail: string, errors: FieldError[] = []) {
