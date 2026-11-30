@@ -12,9 +12,16 @@
       <div>Loading Board…</div>
     </div>
 
-    <q-banner v-else-if="error" class="bg-negative text-white" rounded>
-      {{ error.detail }}
-    </q-banner>
+    <div v-else-if="error?.kind === 'not-found'" class="column flex-center col q-gutter-md">
+      <q-icon name="dashboard" size="4em" color="grey-6" />
+      <div class="text-h6">This server has no Board yet</div>
+      <q-btn color="primary" label="Retry" @click="boardStore.fetchBoard()" />
+    </div>
+
+    <div v-else-if="error" class="column flex-center col q-gutter-md">
+      <div class="text-h6">The Board couldn't be loaded</div>
+      <q-btn color="primary" label="Retry" @click="boardStore.fetchBoard()" />
+    </div>
   </q-page>
 </template>
 

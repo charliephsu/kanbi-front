@@ -5,7 +5,7 @@
  */
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { createPinia } from 'pinia'
-import { Quasar } from 'quasar'
+import { Notify, Quasar } from 'quasar'
 import { createMemoryHistory } from 'vue-router'
 import { vi } from 'vitest'
 import App from '@/App.vue'
@@ -22,7 +22,12 @@ export async function mountApp(path = '/') {
   const wrapper = mount(App, {
     attachTo: document.body,
     global: {
-      plugins: [[Quasar, { config: quasarFrameworkConfig }], router, createPinia()],
+      plugins: [
+        // The same Quasar plugins as quasar.config.ts.
+        [Quasar, { config: quasarFrameworkConfig, plugins: { Notify } }],
+        router,
+        createPinia(),
+      ],
     },
   })
   mounted.push(wrapper)
@@ -56,4 +61,22 @@ export function leaveTab(): void {
 function setVisibility(state: DocumentVisibilityState): void {
   Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => state })
   document.dispatchEvent(new Event('visibilitychange'))
+}
+
+/** Clicks the button whose visible text is `label`, as a user would. */
+export async function clickButton(wrapper: VueWrapper, label: string): Promise<void> {
+  const button = wrapper.findAll('button').find((b) => b.text().trim() === label)
+  if (button === undefined) throw new Error(`No "${label}" button on screen`)
+  await button.trigger('click')
+}
+
+/**
+ * The text of every toast on screen, as one string. Toasts live outside the
+ * app's root element, and they outlast a test, so give each test's server
+ * detail its own wording.
+ */
+export function toastsOnScreen(): string {
+  return [...document.querySelectorAll('[role="alert"]')]
+    .map((toast) => toast.textContent ?? '')
+    .join('\n')
 }

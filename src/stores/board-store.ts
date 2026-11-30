@@ -29,6 +29,8 @@ export const useBoardStore = defineStore('board', () => {
       if (fetchId !== latestFetch) return
       error.value =
         cause instanceof ApiError ? cause : new ApiError('server', 'Something went wrong')
+      // The server says it has no Board, so don't keep showing an old one.
+      if (error.value.kind === 'not-found') board.value = null
     } finally {
       if (fetchId === latestFetch) loading.value = false
     }

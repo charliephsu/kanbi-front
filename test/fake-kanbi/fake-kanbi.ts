@@ -76,6 +76,8 @@ export const DEFAULT_BOARD_SEED: BoardSeed = {
 interface ArmedFailure {
   failure: FakeFailure
   match: FailureMatch
+  /** Kept after it fires, until `heal()`. */
+  untilHealed: boolean
 }
 
 const API_PREFIX = '/api/v1'
@@ -94,7 +96,7 @@ export class FakeKanbi {
 
   /** Puts the fake back to the default Board, the right key and no failures. */
   reset(): void {
-    this.failures = []
+    this.heal()
     this.acceptedApiKey = FAKE_API_KEY
     this.seed(DEFAULT_BOARD_SEED)
   }
@@ -135,9 +137,25 @@ export class FakeKanbi {
     }
   }
 
+  /** Takes the Board away, as on a server that has none yet. */
+  removeBoard(): void {
+    this.seed({})
+    this.state.board = null
+  }
+
   /** Answers the next matching request with `failure`. */
   failNext(failure: FakeFailure, match: FailureMatch = {}): void {
-    this.failures.push({ failure, match })
+    this.failures.push({ failure, match, untilHealed: false })
+  }
+
+  /** Answers every matching request with `failure` until `heal()` is called. */
+  failUntilHealed(failure: FakeFailure, match: FailureMatch = {}): void {
+    this.failures.push({ failure, match, untilHealed: true })
+  }
+
+  /** Disarms every failure, so requests succeed again. */
+  heal(): void {
+    this.failures = []
   }
 
   /** The Board as `GET /board` would return it right now. */
@@ -200,7 +218,7 @@ export class FakeKanbi {
           (match.path === undefined || match.path === apiPath),
       )
       if (armed !== undefined) {
-        this.failures.splice(this.failures.indexOf(armed), 1)
+        if (!armed.untilHealed) this.failures.splice(this.failures.indexOf(armed), 1)
         return failureResponse(armed.failure)
       }
 

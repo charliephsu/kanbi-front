@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { flushPromises, type VueWrapper } from '@vue/test-utils'
 import { fakeKanbi } from './fake-kanbi'
-import { eventually, leaveTab, mountApp, returnToTab } from './harness'
+import { clickButton, eventually, leaveTab, mountApp, returnToTab, toastsOnScreen } from './harness'
 
 /** The Columns on screen, left to right, each with its Task titles top to bottom. */
 function boardOnScreen(wrapper: VueWrapper) {
@@ -159,17 +159,85 @@ describe('Board page', () => {
     expect(boardOnScreen(wrapper)).toEqual([{ name: 'To do', tasks: ['Buy paint'] }])
   })
 
-  it("shows the server's reason when the Board can't be loaded", async () => {
-    fakeKanbi.failNext(
-      { kind: 'server', status: 503, detail: 'Database is restarting' },
-      { method: 'GET', path: '/api/v1/board' },
-    )
+  describe('when the server fails with another error', () => {
+    it("shows the server's detail in a toast, with a way to retry", async () => {
+      fakeKanbi.failNext(
+        { kind: 'server', status: 503, detail: 'Database is restarting' },
+        { method: 'GET', path: '/api/v1/board' },
+      )
 
-    const { wrapper } = await mountApp('/')
+      const { wrapper } = await mountApp('/')
 
-    await eventually(() => {
-      expect(wrapper.text()).toContain('Database is restarting')
+      await eventually(() => {
+        expect(toastsOnScreen()).toContain('Database is restarting')
+      })
+      expect(wrapper.find('h1').exists()).toBe(false)
+
+      await clickButton(wrapper, 'Retry')
+      await eventually(() => expect(wrapper.get('h1').text()).toBe('My Board'))
     })
-    expect(wrapper.find('h1').exists()).toBe(false)
+
+    it('keeps the Board on screen when a refetch fails', async () => {
+      fakeKanbi.seed({ columns: [{ name: 'To do', tasks: [{ title: 'Buy paint' }] }] })
+      const { wrapper } = await mountApp('/')
+      await eventually(() => {
+        expect(boardOnScreen(wrapper)).toEqual([{ name: 'To do', tasks: ['Buy paint'] }])
+      })
+
+      leaveTab()
+      fakeKanbi.failNext({ kind: 'server', status: 500, detail: 'Disk quota exceeded' })
+      returnToTab()
+
+      await eventually(() => {
+        expect(toastsOnScreen()).toContain('Disk quota exceeded')
+      })
+      expect(boardOnScreen(wrapper)).toEqual([{ name: 'To do', tasks: ['Buy paint'] }])
+    })
+  })
+
+  describe('when the server has no Board', () => {
+    it('shows an empty state saying so', async () => {
+      fakeKanbi.removeBoard()
+
+      const { wrapper } = await mountApp('/')
+
+      await eventually(() => {
+        expect(wrapper.text()).toContain('This server has no Board yet')
+      })
+      expect(wrapper.find('section[data-column]').exists()).toBe(false)
+      // Only the Board is missing: the rest of the app still works.
+      expect(wrapper.find('nav[aria-label="Main"]').exists()).toBe(true)
+    })
+
+    it('shows the Board after a Retry once the server has one', async () => {
+      fakeKanbi.removeBoard()
+      const { wrapper } = await mountApp('/')
+      await eventually(() => {
+        expect(wrapper.text()).toContain('This server has no Board yet')
+      })
+
+      fakeKanbi.seed({ name: 'Home renovation', columns: [{ name: 'To do' }] })
+      await clickButton(wrapper, 'Retry')
+
+      await eventually(() => {
+        expect(wrapper.get('h1').text()).toBe('Home renovation')
+        expect(boardOnScreen(wrapper)).toEqual([{ name: 'To do', tasks: [] }])
+      })
+      expect(wrapper.text()).not.toContain('This server has no Board yet')
+    })
+
+    it('shows the empty state when the Board disappears while the app is open', async () => {
+      const { wrapper } = await mountApp('/')
+      await eventually(() => expect(wrapper.get('h1').text()).toBe('My Board'))
+
+      leaveTab()
+      fakeKanbi.removeBoard()
+      returnToTab()
+
+      await eventually(() => {
+        expect(wrapper.text()).toContain('This server has no Board yet')
+      })
+      expect(wrapper.find('section[data-column]').exists()).toBe(false)
+    })
   })
 })

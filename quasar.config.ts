@@ -69,7 +69,8 @@ export default defineConfig((ctx) => {
 
     framework: {
       config: quasarFrameworkConfig,
-      plugins: [],
+      // Keep in step with the plugins test/harness.ts installs.
+      plugins: ['Notify'],
     },
 
     animations: [],
