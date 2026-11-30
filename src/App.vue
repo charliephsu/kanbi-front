@@ -5,10 +5,10 @@
 
 <script setup lang="ts">
 import { storeToRefs } from 'pinia'
-import { Notify } from 'quasar'
 import { onBeforeUnmount } from 'vue'
 import { onApiError } from '@/api/client'
 import SessionFailureScreen from '@/components/SessionFailureScreen.vue'
+import { showErrorToast } from '@/notify'
 import { useSessionStore } from '@/stores/session-store'
 
 defineOptions({ name: 'App' })
@@ -28,7 +28,7 @@ const stopListening = onApiError((error) => {
       session.fail('server-unreachable')
       break
     case 'server':
-      Notify.create({ type: 'negative', message: error.detail })
+      showErrorToast(error.detail)
       break
   }
 })

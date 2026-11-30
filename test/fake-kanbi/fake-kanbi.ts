@@ -16,6 +16,7 @@ export type ColumnSummary = Schemas['ColumnSummary']
 export type TaskRead = Schemas['TaskRead']
 export type ErrorResponse = Schemas['ErrorResponse']
 export type FieldError = Schemas['FieldError']
+export type ColumnRename = Schemas['ColumnRename']
 
 /** What the fake holds: one Board (or none), its Columns and every Task. */
 export interface FakeKanbiState {
@@ -189,6 +190,18 @@ export class FakeKanbi {
         }
         return HttpResponse.json<BoardRead>(board)
       }),
+
+      this.route('patch', '/columns/{column_id}', async ({ params, request }) => {
+        const column = this.state.columns.find((c) => c.id === Number(params.column_id))
+        if (column === undefined) return errorResponse(404, 'Column not found')
+
+        const body: unknown = await request.json()
+        const errors = checkColumnRename(body)
+        if (errors.length > 0) return errorResponse(422, 'Validation failed', errors)
+
+        column.name = (body as ColumnRename).name
+        return HttpResponse.json<ColumnSummary>({ ...column })
+      }),
     ]
   }
 
@@ -197,7 +210,8 @@ export class FakeKanbi {
   }
 
   /**
-   * Registers one endpoint. Every route checks `X-API-Key` and then any
+   * Registers one endpoint, at its path as written in openapi.json (such as
+   * `/columns/{column_id}`). Every route checks `X-API-Key` and then any
    * armed failure before it runs the endpoint's own rules.
    */
   private route(
@@ -207,7 +221,8 @@ export class FakeKanbi {
   ) {
     const apiPath = `${API_PREFIX}${path}`
     const upperMethod = method.toUpperCase() as NonNullable<FailureMatch['method']>
-    return http[method](`${FAKE_API_BASE_URL}${apiPath}`, (info) => {
+    const mswPath = apiPath.replace(/\{(\w+)\}/g, ':$1')
+    return http[method](`${FAKE_API_BASE_URL}${mswPath}`, (info) => {
       if (info.request.headers.get('X-API-Key') !== this.acceptedApiKey) {
         return errorResponse(401, UNAUTHORIZED_DETAIL)
       }
@@ -225,6 +240,40 @@ export class FakeKanbi {
       return resolver(info)
     })
   }
+}
+
+/** `ColumnRename.name`'s `maxLength` in openapi.json, counted in code points as Pydantic does. */
+const MAX_COLUMN_NAME_LENGTH = 50
+
+/** The API's rules for `ColumnRename`: only `name`, 1 to 50 characters. */
+function checkColumnRename(body: unknown): FieldError[] {
+  if (typeof body !== 'object' || body === null || Array.isArray(body)) {
+    return [{ loc: ['body'], msg: 'Input should be an object', type: 'model_type' }]
+  }
+  const errors: FieldError[] = Object.keys(body)
+    .filter((field) => field !== 'name')
+    .map((field) => ({
+      loc: ['body', field],
+      msg: 'Extra inputs are not permitted',
+      type: 'extra_forbidden',
+    }))
+  const { name } = body as Record<string, unknown>
+  if (typeof name !== 'string') {
+    errors.push({ loc: ['body', 'name'], msg: 'Field required', type: 'missing' })
+  } else if ([...name].length < 1) {
+    errors.push({
+      loc: ['body', 'name'],
+      msg: 'String should have at least 1 character',
+      type: 'string_too_short',
+    })
+  } else if ([...name].length > MAX_COLUMN_NAME_LENGTH) {
+    errors.push({
+      loc: ['body', 'name'],
+      msg: 'String should have at most 50 characters',
+      type: 'string_too_long',
+    })
+  }
+  return errors
 }
 
 function errorResponse(status: number, detail: string, errors: FieldError[] = []) {

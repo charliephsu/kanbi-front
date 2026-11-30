@@ -26,6 +26,15 @@ export class ApiError extends Error {
   }
 }
 
+/**
+ * The server's message about one field of the request body, such as `name`,
+ * or `null` when it named no such field.
+ */
+export function fieldErrorMessage(error: ApiError, field: string): string | null {
+  const match = error.fieldErrors.find((fieldError) => fieldError.loc.at(-1) === field)
+  return match?.msg ?? null
+}
+
 export const NETWORK_ERROR_DETAIL = "Can't reach the server"
 
 /** Builds the app error for a response that arrived but wasn't a success. */

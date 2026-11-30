@@ -36,7 +36,41 @@ export const useBoardStore = defineStore('board', () => {
     }
   }
 
-  return { board, loading, error, fetchBoard }
+  function findColumn(columnId: number): Column | undefined {
+    return board.value?.columns.find((column) => column.id === columnId)
+  }
+
+  /**
+   * Renames a Column at once, then takes the server's name as final. If the
+   * server refuses, the old name comes back and the error is rethrown.
+   */
+  async function renameColumn(columnId: number, name: string): Promise<void> {
+    const column = findColumn(columnId)
+    if (column === undefined) return
+    const previousName = column.name
+    column.name = name
+
+    try {
+      const renamed = await unwrap(
+        kanbiClient.PATCH('/api/v1/columns/{column_id}', {
+          params: { path: { column_id: columnId } },
+          body: { name },
+        }),
+      )
+      setColumnName(columnId, renamed.name)
+    } catch (cause) {
+      setColumnName(columnId, previousName)
+      throw cause
+    }
+  }
+
+  function setColumnName(columnId: number, name: string): void {
+    // Look the Column up again: a refetch may have replaced the Board meanwhile.
+    const column = findColumn(columnId)
+    if (column !== undefined) column.name = name
+  }
+
+  return { board, loading, error, fetchBoard, renameColumn }
 })
 
 function inBoardOrder(board: Board): Board {

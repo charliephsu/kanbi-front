@@ -1,15 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import { flushPromises, type VueWrapper } from '@vue/test-utils'
+import { boardOnScreen } from './board-screen'
 import { fakeKanbi } from './fake-kanbi'
 import { clickButton, eventually, leaveTab, mountApp, returnToTab, toastsOnScreen } from './harness'
-
-/** The Columns on screen, left to right, each with its Task titles top to bottom. */
-function boardOnScreen(wrapper: VueWrapper) {
-  return wrapper.findAll('section[data-column]').map((column) => ({
-    name: column.find('h2').text(),
-    tasks: column.findAll('article').map((task) => task.find('h3').text()),
-  }))
-}
 
 describe('Board page', () => {
   it('shows the Board name and every Column in server order', async () => {
