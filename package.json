@@ -10,10 +10,12 @@
     "dev": "quasar dev",
     "build": "quasar build",
     "typecheck": "vue-tsc --noEmit -p tsconfig.json",
-    "lint": "eslint -c ./eslint.config.js \"./src*/**/*.{ts,js,cjs,mjs,vue}\" \"./test/**/*.ts\"",
+    "lint": "eslint -c ./eslint.config.js \"./src*/**/*.{ts,js,cjs,mjs,vue}\" \"./test/**/*.ts\" \"./e2e/**/*.ts\" playwright.config.ts",
     "format": "prettier --write \"**/*.{js,ts,vue,scss,html,json}\"",
     "test": "vitest run",
     "test:watch": "vitest",
+    "pretest:e2e": "playwright install chromium",
+    "test:e2e": "playwright test",
     "api:types": "openapi-typescript openapi.json -o src/api/schema.d.ts"
   },
   "engines": {
@@ -32,6 +34,7 @@
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
+    "@playwright/test": "^1.65.1",
     "@quasar/app-vite": "^3.10.4",
     "@types/luxon": "^3.7.6",
     "@types/node": "^26.6.11",

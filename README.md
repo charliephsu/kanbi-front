@@ -53,14 +53,15 @@ A built app calls `API_BASE_URL` directly (there is no proxy), so the Kanbi API 
 
 ## Other commands
 
-| Command              | What it does                                                                                                        |
-| -------------------- | ------------------------------------------------------------------------------------------------------------------- |
-| `npm test`           | Runs the test suite once (Vitest, against an in-memory fake Kanbi API; no server or key needed).                    |
-| `npm run test:watch` | Runs the tests in watch mode.                                                                                       |
-| `npm run typecheck`  | Type-checks the code with `vue-tsc`.                                                                                |
-| `npm run lint`       | Lints the code with ESLint.                                                                                         |
-| `npm run format`     | Formats the code with Prettier.                                                                                     |
-| `npm run api:types`  | Regenerates `src/api/schema.d.ts` from `openapi.json`. Run it after updating `openapi.json` to match a changed API. |
+| Command              | What it does                                                                                                                                                  |
+| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `npm test`           | Runs the test suite once (Vitest, against an in-memory fake Kanbi API; no server or key needed).                                                              |
+| `npm run test:watch` | Runs the tests in watch mode.                                                                                                                                 |
+| `npm run test:e2e`   | Runs the browser smoke test (Playwright, against `quasar dev` on port 9321 and the same fake API; no server or key needed). Installs Chromium the first time. |
+| `npm run typecheck`  | Type-checks the code with `vue-tsc`.                                                                                                                          |
+| `npm run lint`       | Lints the code with ESLint.                                                                                                                                   |
+| `npm run format`     | Formats the code with Prettier.                                                                                                                               |
+| `npm run api:types`  | Regenerates `src/api/schema.d.ts` from `openapi.json`. Run it after updating `openapi.json` to match a changed API.                                           |
 
 ## More
 

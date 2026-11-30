@@ -223,7 +223,7 @@ The app is set up through `.env` (API base URL and API key). Changes show on scr
   - **Settings:** loading, changing the Timezone with immediate re-rendering of timestamps, and rollback on failure.
   - **App shell:** the full-page error for a rejected key with Retry, and the server-unreachable state.
 - **Drag-and-drop in tests:** drags are simulated by firing the sortable component's change/end event with the source and target. The library itself is not mocked.
-- **Playwright smoke test:** run against the same MSW fake in the browser. It loads the Board, creates a Task and Moves it to another Column.
+- **Playwright smoke test:** runs the app in a real browser, with every API request answered by the same MSW fake (through Playwright's request routing). It loads the Board, creates a Task and Moves it to another Column.
 - **Prior art:** none, since the repo has no app code yet. The fake backend and page-mounting helpers set the pattern for later tests.
 
 ## Out of Scope
