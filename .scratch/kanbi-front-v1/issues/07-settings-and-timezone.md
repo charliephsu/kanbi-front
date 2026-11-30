@@ -74,3 +74,9 @@
 - **Kept:**
   - the Timezone as a plain `string` (with a doc comment)
   - two `GET /settings` calls when the Settings page opens: the page always shows the server's current value
+
+### 2026-11-29: timestamps switched to Luxon (agent)
+
+- At the user's request, `formatTimestamp` in `src/time.ts` now uses Luxon (`luxon` ^3.7 with `@types/luxon`, installed by the user) in place of `Intl.DateTimeFormat`. The app is now on one time zone library, ready for ticket 09's date ranges.
+- The output is unchanged: `DateTime.fromISO(iso, { zone, locale: 'en-GB' }).toFormat('d LLL yyyy, HH:mm ZZZZ')` gives "5 Jan 2026, 09:30 UTC", "GMT+9", and "GMT-5"/"GMT-4" across daylight saving, exactly as before. The existing tests pin those strings and pass unchanged.
+- This replaces the "Display uses `Intl.DateTimeFormat`" decision above.

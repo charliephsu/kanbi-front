@@ -21,3 +21,8 @@
 - Display uses `Intl`, but turning "the start and end of a day in the Timezone" into UTC needs a time zone library: the spec says not to hand-roll offset maths. I recommend Luxon (`npm install luxon` and `npm install -D @types/luxon`).
 - The agent's permission settings refuse `npm install`, so ask the user to run it, e.g. `! npm install luxon && npm install -D @types/luxon`.
 - The Timezone is `useSettingsStore().timezone` (null until loaded).
+
+### 2026-11-29: Luxon installed (agent)
+
+- `luxon` and `@types/luxon` are now dependencies (the user installed them), and timestamp display already uses Luxon (`src/time.ts`). No install is needed for this ticket.
+- For a range, something like `DateTime.fromISO(day, { zone: timezone }).startOf('day').toUTC().toISO()`, and `.endOf('day')` for the end, handles daylight saving.
