@@ -29,15 +29,30 @@
         {{ column.name }}
       </button>
     </h2>
-    <div class="column no-wrap q-gutter-y-sm">
+    <!--
+      Every Column's Tasks are in one sortable group, so a Task can be
+      dragged within and between Columns. The Tasks shown come from the store
+      and are never changed by the library: a drop becomes one Move (onDrop).
+    -->
+    <VueDraggable
+      :model-value="column.tasks"
+      group="tasks"
+      draggable="[data-task-id]:not([data-placeholder])"
+      :delay="TOUCH_HOLD_MS"
+      :delay-on-touch-only="true"
+      :data-column-id="column.id"
+      class="board-column__tasks column no-wrap q-gutter-y-sm"
+      @end="onDrop"
+    >
       <BoardTask v-for="task in column.tasks" :key="task.id" :task="task" />
-    </div>
+    </VueDraggable>
     <NewTaskForm class="q-mt-sm" :column-id="column.id" />
   </section>
 </template>
 
 <script setup lang="ts">
 import { computed, nextTick, ref, useTemplateRef } from 'vue'
+import { VueDraggable, type SortableEvent } from 'vue-draggable-plus'
 import BoardTask from './BoardTask.vue'
 import NewTaskForm from './NewTaskForm.vue'
 import { fieldErrorMessage } from '@/api/errors'
@@ -105,6 +120,26 @@ function handleRenameFailure(cause: unknown, rejectedName: string) {
   })
 }
 
+/**
+ * On a touch screen a drag starts after holding a Task this long, so a quick
+ * swipe still scrolls the Board.
+ */
+const TOUCH_HOLD_MS = 150
+
+/** Turns a drop (in this Column or another) into one Move to the dropped Position. */
+async function onDrop(event: SortableEvent) {
+  const taskId = Number(event.item.dataset.taskId)
+  const toColumnId = Number(event.to.dataset.columnId)
+  const position = event.newDraggableIndex
+  if (Number.isNaN(taskId) || Number.isNaN(toColumnId) || position === undefined) return
+  if (toColumnId === props.column.id && position === event.oldDraggableIndex) return
+  try {
+    await boardStore.moveTask(taskId, toColumnId, position)
+  } catch (cause) {
+    reportFailure(cause)
+  }
+}
+
 const MAX_COLUMN_NAME_LENGTH = 50
 
 /** Why the server would refuse this name, or `null` when it's fine. */
@@ -115,6 +150,11 @@ function columnNameError(name: string): string | null {
 </script>
 
 <style scoped lang="scss">
+// Room to drop into an empty Column.
+.board-column__tasks {
+  min-height: 48px;
+}
+
 .board-column {
   width: 280px;
   flex: 0 0 280px;

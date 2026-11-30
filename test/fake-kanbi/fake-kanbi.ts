@@ -19,6 +19,7 @@ export type FieldError = Schemas['FieldError']
 export type ColumnRename = Schemas['ColumnRename']
 export type TaskCreate = Schemas['TaskCreate']
 export type TaskEdit = Schemas['TaskEdit']
+export type TaskMove = Schemas['TaskMove']
 export type HTTPValidationError = Schemas['HTTPValidationError']
 
 /** What the fake holds: one Board (or none), its Columns and every Task. */
@@ -223,11 +224,7 @@ export class FakeKanbi {
           column_id === undefined || column_id === null
             ? this.firstColumn()
             : this.state.columns.find((c) => c.id === column_id)
-        if (column === undefined) {
-          return errorResponse(422, 'Validation failed', [
-            { loc: ['body', 'column_id'], msg: 'Column not found', type: 'value_error' },
-          ])
-        }
+        if (column === undefined) return columnNotFound()
 
         const now = new Date().toISOString()
         const task: TaskRead = {
@@ -267,6 +264,30 @@ export class FakeKanbi {
 
         if (edit.title !== undefined && edit.title !== null) task.title = edit.title
         if (edit.description !== undefined) task.description = edit.description
+        task.modified_at = new Date().toISOString()
+        return HttpResponse.json<TaskRead>({ ...task })
+      }),
+
+      this.route('post', '/tasks/{task_id}/move', async ({ params, request }) => {
+        const task = this.taskFromPath(params.task_id)
+        if (task instanceof Response) return task
+
+        const body: unknown = await request.json()
+        const errors = checkBody(body, TASK_MOVE_RULES)
+        if (errors.length > 0) return errorResponse(422, 'Validation failed', errors)
+        const { column_id, position } = body as TaskMove
+        if (!this.state.columns.some((column) => column.id === column_id)) return columnNotFound()
+
+        // Take the Task out, then put it in at the Position, or the bottom.
+        const fromColumnId = task.column_id
+        const target = this.tasksIn(column_id).filter((t) => t.id !== task.id)
+        const requested = position === undefined || position === null ? target.length : position
+        target.splice(Math.min(requested, target.length), 0, task)
+        task.column_id = column_id
+        target.forEach((t, newPosition) => {
+          t.position = newPosition
+        })
+        if (fromColumnId !== column_id) this.renumber(fromColumnId)
         task.modified_at = new Date().toISOString()
         return HttpResponse.json<TaskRead>({ ...task })
       }),
@@ -361,6 +382,8 @@ interface FieldRule {
   /** Counted in code points, as Pydantic does. */
   minLength?: number
   maxLength?: number
+  /** For integers. */
+  minimum?: number
 }
 
 /** `ColumnRename` in openapi.json. */
@@ -379,6 +402,12 @@ const TASK_CREATE_RULES: Record<string, FieldRule> = {
 const TASK_EDIT_RULES: Record<string, FieldRule> = {
   title: { type: 'string', minLength: 1, maxLength: 200 },
   description: { type: 'string', nullable: true, maxLength: 10_000 },
+}
+
+/** `TaskMove` in openapi.json. */
+const TASK_MOVE_RULES: Record<string, FieldRule> = {
+  column_id: { type: 'integer', required: true },
+  position: { type: 'integer', nullable: true, minimum: 0 },
 }
 
 /**
@@ -418,9 +447,15 @@ function checkField(
       : { msg: 'Input should be a valid string', type: 'string_type' }
   }
   if (rule.type === 'integer') {
-    return Number.isInteger(value)
-      ? null
-      : { msg: 'Input should be a valid integer', type: 'int_type' }
+    if (!Number.isInteger(value))
+      return { msg: 'Input should be a valid integer', type: 'int_type' }
+    if (rule.minimum !== undefined && (value as number) < rule.minimum) {
+      return {
+        msg: `Input should be greater than or equal to ${rule.minimum}`,
+        type: 'greater_than_equal',
+      }
+    }
+    return null
   }
   if (typeof value !== 'string') {
     return { msg: 'Input should be a valid string', type: 'string_type' }
@@ -439,6 +474,13 @@ function checkField(
     }
   }
   return null
+}
+
+/** The 422 for a `column_id` the fake doesn't hold (openapi.json doesn't say; assumed). */
+function columnNotFound() {
+  return errorResponse(422, 'Validation failed', [
+    { loc: ['body', 'column_id'], msg: 'Column not found', type: 'value_error' },
+  ])
 }
 
 function errorResponse(status: number, detail: string, errors: FieldError[] = []) {

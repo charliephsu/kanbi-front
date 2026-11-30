@@ -199,6 +199,55 @@ export const useBoardStore = defineStore('board', () => {
     }
   }
 
+  /**
+   * Moves a Task to a Position in a Column (the same one or another), or to
+   * the bottom when no Position is given. The Board shows the Move at once,
+   * then takes the server's Position for the Task and re-numbers both
+   * Columns the way the API does. If the server refuses, the Task goes back
+   * to its old Column and Position (leaving any other change made meanwhile
+   * alone) and the error is rethrown.
+   */
+  async function moveTask(taskId: number, toColumnId: number, position?: number): Promise<void> {
+    const task = findTask(taskId)
+    if (task === undefined) return
+    const from = { columnId: task.column_id, position: tasksIn(task.column_id).indexOf(task) }
+    placeTask(task, toColumnId, position)
+
+    try {
+      const moved = await unwrap(
+        kanbiClient.POST('/api/v1/tasks/{task_id}/move', {
+          params: { path: { task_id: taskId } },
+          body:
+            position === undefined
+              ? { column_id: toColumnId }
+              : { column_id: toColumnId, position },
+        }),
+      )
+      placeTask(moved, moved.column_id, moved.position)
+    } catch (cause) {
+      const current = findTask(taskId)
+      if (current !== undefined) placeTask(current, from.columnId, from.position)
+      throw cause
+    }
+  }
+
+  /**
+   * Takes `task` out of wherever it is on the Board and puts it at `position`
+   * (or the bottom) in a Column, re-numbering every Column it touched.
+   */
+  function placeTask(task: Task, columnId: number, position?: number): void {
+    for (const column of board.value?.columns ?? []) {
+      const index = column.tasks.findIndex((t) => t.id === task.id)
+      if (index === -1) continue
+      column.tasks.splice(index, 1)
+      renumber(column.id)
+    }
+    const tasks = tasksIn(columnId)
+    const clampedPosition = Math.min(position ?? tasks.length, tasks.length)
+    tasks.splice(clampedPosition, 0, { ...task, column_id: columnId })
+    renumber(columnId)
+  }
+
   function tasksIn(columnId: number): Task[] {
     return findColumn(columnId)?.tasks ?? []
   }
@@ -227,6 +276,7 @@ export const useBoardStore = defineStore('board', () => {
     fetchTask,
     editTask,
     deleteTask,
+    moveTask,
   }
 })
 

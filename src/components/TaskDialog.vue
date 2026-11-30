@@ -181,8 +181,7 @@ async function confirmDelete() {
   try {
     await boardStore.deleteTask(doomed.id)
   } catch (cause) {
-    // A 422 here means the id itself was bad, so there is no field to show it by.
-    reportFailure(cause, { onValidation: (error) => showErrorToast(error.detail) })
+    reportFailure(cause)
   }
 }
 </script>

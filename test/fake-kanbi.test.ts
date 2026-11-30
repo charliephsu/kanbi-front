@@ -189,3 +189,86 @@ describe('Fake Kanbi API: one Task', () => {
     expect((await send('DELETE', '/tasks/1')).status).toBe(404)
   })
 })
+
+describe('Fake Kanbi API: moving a Task', () => {
+  const BOARD = {
+    columns: [
+      {
+        id: 10,
+        name: 'To do',
+        tasks: [
+          { id: 1, title: 'A' },
+          { id: 2, title: 'B' },
+          { id: 3, title: 'C' },
+        ],
+      },
+      {
+        id: 20,
+        name: 'Done',
+        tasks: [
+          { id: 4, title: 'D' },
+          { id: 5, title: 'E' },
+        ],
+      },
+    ],
+  }
+
+  /** Each Column's Tasks as `title@position`, top to bottom. */
+  function columnsOnServer() {
+    return {
+      todo: fakeKanbi.tasksIn(10).map((t) => `${t.title}@${t.position}`),
+      done: fakeKanbi.tasksIn(20).map((t) => `${t.title}@${t.position}`),
+    }
+  }
+
+  function move(taskId: number, body: unknown) {
+    return send('POST', `/tasks/${taskId}/move`, body)
+  }
+
+  it('moves a Task to a Position in another Column, re-numbering both', async () => {
+    fakeKanbi.seed(BOARD)
+
+    const response = await move(1, { column_id: 20, position: 1 })
+
+    expect(response.status).toBe(200)
+    expect(await response.json()).toMatchObject({ id: 1, column_id: 20, position: 1 })
+    expect(columnsOnServer()).toEqual({ todo: ['B@0', 'C@1'], done: ['D@0', 'A@1', 'E@2'] })
+  })
+
+  it.each([
+    ['no Position', { column_id: 20 }],
+    ['a null Position', { column_id: 20, position: null }],
+    ['a Position past the end', { column_id: 20, position: 9 }],
+  ])('puts the Task at the bottom given %s', async (_case, body) => {
+    fakeKanbi.seed(BOARD)
+
+    await move(1, body)
+
+    expect(columnsOnServer().done).toEqual(['D@0', 'E@1', 'A@2'])
+  })
+
+  it('reorders within a Column', async () => {
+    fakeKanbi.seed(BOARD)
+
+    await move(3, { column_id: 10, position: 0 })
+    expect(columnsOnServer().todo).toEqual(['C@0', 'A@1', 'B@2'])
+
+    await move(3, { column_id: 10, position: 2 })
+    expect(columnsOnServer().todo).toEqual(['A@0', 'B@1', 'C@2'])
+  })
+
+  it.each([
+    ['a negative Position', { column_id: 20, position: -1 }, 'position'],
+    ['an unknown Column', { column_id: 99 }, 'column_id'],
+    ['no Column', { position: 0 }, 'column_id'],
+  ])('rejects %s and moves nothing', async (_case, body, field) => {
+    fakeKanbi.seed(BOARD)
+
+    const response = await move(1, body)
+
+    expect(response.status).toBe(422)
+    const { errors } = (await response.json()) as { errors: { loc: unknown[] }[] }
+    expect(errors.map((e) => e.loc.at(-1))).toContain(field)
+    expect(columnsOnServer().todo).toEqual(['A@0', 'B@1', 'C@2'])
+  })
+})
