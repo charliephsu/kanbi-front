@@ -3,7 +3,14 @@ import { DOMWrapper, flushPromises } from '@vue/test-utils'
 import { http } from 'msw'
 import { boardOnScreen, columnAt } from './board-screen'
 import { FAKE_API_BASE_URL, fakeKanbi, fakeKanbiServer } from './fake-kanbi'
-import { clickButton, eventually, fieldError, mountApp, toastsOnScreen } from './harness'
+import {
+  clickButton,
+  eventually,
+  fieldError,
+  mountApp,
+  toastsOnScreen,
+  type AppWrapper,
+} from './harness'
 
 const BOARD = {
   columns: [
@@ -60,7 +67,7 @@ function factsIn(dialog: DOMWrapper<Element>): Record<string, string> {
 }
 
 /** Clicks the Task with this title on the Board. */
-async function clickTask(wrapper: Awaited<ReturnType<typeof mountApp>>['wrapper'], title: string) {
+async function clickTask(wrapper: AppWrapper, title: string) {
   const task = wrapper.findAll('article').find((article) => article.find('h3').text() === title)
   if (task === undefined) throw new Error(`No Task titled "${title}" on the Board`)
   await task.get('h3 button').trigger('click')

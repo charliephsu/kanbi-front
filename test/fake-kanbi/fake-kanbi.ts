@@ -20,13 +20,17 @@ export type ColumnRename = Schemas['ColumnRename']
 export type TaskCreate = Schemas['TaskCreate']
 export type TaskEdit = Schemas['TaskEdit']
 export type TaskMove = Schemas['TaskMove']
+export type SettingsRead = Schemas['SettingsRead']
+export type SettingsUpdate = Schemas['SettingsUpdate']
 export type HTTPValidationError = Schemas['HTTPValidationError']
 
-/** What the fake holds: one Board (or none), its Columns and every Task. */
+/** What the fake holds: one Board (or none), its Columns, every Task and the Timezone. */
 export interface FakeKanbiState {
   board: { id: number; name: string } | null
   columns: ColumnSummary[]
   tasks: TaskRead[]
+  /** An IANA zone name. The API's default is UTC. */
+  timezone: string
 }
 
 /** A failure the fake answers with instead of running the endpoint. */
@@ -88,7 +92,7 @@ interface ArmedFailure {
 const API_PREFIX = '/api/v1'
 
 export class FakeKanbi {
-  state: FakeKanbiState = { board: null, columns: [], tasks: [] }
+  state: FakeKanbiState = { board: null, columns: [], tasks: [], timezone: 'UTC' }
   /** The key the fake accepts. Change it to make every request a 401. */
   acceptedApiKey = FAKE_API_KEY
 
@@ -139,6 +143,7 @@ export class FakeKanbi {
       board: { id: boardId, name: seed.name ?? DEFAULT_BOARD_NAME },
       columns,
       tasks,
+      timezone: 'UTC',
     }
   }
 
@@ -292,6 +297,28 @@ export class FakeKanbi {
         return HttpResponse.json<TaskRead>({ ...task })
       }),
 
+      this.route('get', '/settings', () =>
+        HttpResponse.json<SettingsRead>({ timezone: this.state.timezone }),
+      ),
+
+      this.route('patch', '/settings', async ({ request }) => {
+        const body: unknown = await request.json()
+        const errors = checkBody(body, SETTINGS_UPDATE_RULES)
+        const { timezone } = body as SettingsUpdate
+        // Assumed: openapi.json doesn't say the API checks the zone, but it
+        // surely refuses one it can't use. UTC is valid though some runtimes
+        // leave it out of Intl's list.
+        const knownZone =
+          timezone === 'UTC' || Intl.supportedValuesOf('timeZone').includes(timezone)
+        if (errors.length === 0 && !knownZone) {
+          errors.push({ loc: ['body', 'timezone'], msg: 'Unknown time zone', type: 'value_error' })
+        }
+        if (errors.length > 0) return errorResponse(422, 'Validation failed', errors)
+
+        this.state.timezone = timezone
+        return HttpResponse.json<SettingsRead>({ timezone })
+      }),
+
       this.route('delete', '/tasks/{task_id}', ({ params }) => {
         const task = this.taskFromPath(params.task_id)
         if (task instanceof Response) return task
@@ -408,6 +435,11 @@ const TASK_EDIT_RULES: Record<string, FieldRule> = {
 const TASK_MOVE_RULES: Record<string, FieldRule> = {
   column_id: { type: 'integer', required: true },
   position: { type: 'integer', nullable: true, minimum: 0 },
+}
+
+/** `SettingsUpdate` in openapi.json. */
+const SETTINGS_UPDATE_RULES: Record<string, FieldRule> = {
+  timezone: { type: 'string', required: true },
 }
 
 /**

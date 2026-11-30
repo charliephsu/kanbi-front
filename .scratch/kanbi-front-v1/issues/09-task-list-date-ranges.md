@@ -13,3 +13,11 @@
 - [ ] Task List timestamps show in the Timezone.
 - [ ] The fake backend filters on `created_from`, `created_to`, `modified_from` and `modified_to`.
 - [ ] Vitest page tests check the UTC bounds the fake receives for a non-UTC Timezone, including a range across a daylight-saving change, and the URL round trip.
+
+## Comments
+
+### 2026-11-29: note from ticket 07 (agent)
+
+- Display uses `Intl`, but turning "the start and end of a day in the Timezone" into UTC needs a time zone library: the spec says not to hand-roll offset maths. I recommend Luxon (`npm install luxon` and `npm install -D @types/luxon`).
+- The agent's permission settings refuse `npm install`, so ask the user to run it, e.g. `! npm install luxon && npm install -D @types/luxon`.
+- The Timezone is `useSettingsStore().timezone` (null until loaded).

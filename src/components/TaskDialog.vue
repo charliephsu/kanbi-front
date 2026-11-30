@@ -31,11 +31,11 @@
           </div>
           <div>
             <dt>Created</dt>
-            <dd>{{ formatTimestamp(task.created_at, timeZone) }}</dd>
+            <dd>{{ formatInTimezone(task.created_at) }}</dd>
           </div>
           <div>
             <dt>Modified</dt>
-            <dd>{{ formatTimestamp(task.modified_at, timeZone) }}</dd>
+            <dd>{{ formatInTimezone(task.modified_at) }}</dd>
           </div>
         </dl>
       </q-card-section>
@@ -69,6 +69,7 @@
 import { computed, reactive, ref, watch } from 'vue'
 import { ApiError, fieldErrorMessage } from '@/api/errors'
 import { useOpenTask } from '@/composables/use-open-task'
+import { useTimezone } from '@/composables/use-timezone'
 import { reportFailure, showErrorToast } from '@/notify'
 import { useBoardStore, type Task, type TaskChanges } from '@/stores/board-store'
 import {
@@ -77,14 +78,11 @@ import {
   taskFieldErrors,
   type TaskFieldErrors,
 } from '@/task-fields'
-import { formatTimestamp } from '@/time'
 
 defineOptions({ name: 'TaskDialog' })
 
-/** Timestamps show in UTC until ticket 07 brings in the Timezone. */
-const timeZone = 'UTC'
-
 const boardStore = useBoardStore()
+const { ensureTimezone, formatInTimezone } = useTimezone()
 const { openTaskId, hasTaskParameter, closeTask } = useOpenTask()
 
 /** The Task as the server last gave it. */
@@ -162,6 +160,8 @@ watch(
       if (hasParameter) taskNotFound()
       return
     }
+    // If the Timezone failed to load earlier, try again, so times don't stay "…".
+    void ensureTimezone()
     try {
       const loaded = await boardStore.fetchTask(taskId)
       if (openTaskId.value === taskId) show(loaded)

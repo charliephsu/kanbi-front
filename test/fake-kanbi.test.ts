@@ -272,3 +272,30 @@ describe('Fake Kanbi API: moving a Task', () => {
     expect(columnsOnServer().todo).toEqual(['A@0', 'B@1', 'C@2'])
   })
 })
+
+describe('Fake Kanbi API: Settings', () => {
+  it('starts with UTC and stores a new Timezone', async () => {
+    expect(await (await send('GET', '/settings')).json()).toEqual({ timezone: 'UTC' })
+
+    const response = await send('PATCH', '/settings', { timezone: 'Europe/London' })
+
+    expect(response.status).toBe(200)
+    expect(await response.json()).toEqual({ timezone: 'Europe/London' })
+    expect(fakeKanbi.state.timezone).toBe('Europe/London')
+  })
+
+  it.each([
+    ['any field other than timezone', { timezone: 'UTC', locale: 'en' }, 'locale'],
+    ['no Timezone', {}, 'timezone'],
+    ['a Timezone that is not an IANA zone', { timezone: 'Mars/Olympus' }, 'timezone'],
+  ])('rejects %s and keeps the Timezone', async (_case, body, field) => {
+    fakeKanbi.state.timezone = 'Asia/Tokyo'
+
+    const response = await send('PATCH', '/settings', body)
+
+    expect(response.status).toBe(422)
+    const { errors } = (await response.json()) as { errors: { loc: unknown[] }[] }
+    expect(errors.map((e) => e.loc.at(-1))).toContain(field)
+    expect(fakeKanbi.state.timezone).toBe('Asia/Tokyo')
+  })
+})

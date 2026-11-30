@@ -14,6 +14,9 @@ import { quasarFrameworkConfig } from '@/quasar-options'
 
 const mounted: VueWrapper[] = []
 
+/** The mounted app, as `mountApp` returns it. */
+export type AppWrapper = VueWrapper
+
 export async function mountApp(path = '/') {
   const router = createAppRouter(createMemoryHistory())
   await router.push(path)

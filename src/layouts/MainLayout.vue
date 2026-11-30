@@ -20,5 +20,13 @@
 </template>
 
 <script setup lang="ts">
+import { onMounted } from 'vue'
+import { useTimezone } from '@/composables/use-timezone'
+
 defineOptions({ name: 'MainLayout' })
+
+const { ensureTimezone } = useTimezone()
+
+// Every page shows times in the Timezone, so load it once for the whole app.
+onMounted(() => void ensureTimezone())
 </script>

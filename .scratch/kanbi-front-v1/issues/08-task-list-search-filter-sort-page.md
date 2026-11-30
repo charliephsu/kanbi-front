@@ -24,3 +24,8 @@
 - Mount `<TaskDialog />` in `TaskListPage` and open rows with `useOpenTask().openTask(id)`. It keeps the rest of the query (`replace`), so the Task List's URL state survives.
 - The dialog reads the Column name from `boardStore.board`, which the Task List page doesn't load. Load the Columns there (or have the dialog fetch the Board when it's missing), or the Column fact shows blank.
 - `boardStore.editTask` and `deleteTask` work for Tasks that aren't on the Board. To keep the Task List accurate (US 56), refetch the page after a dialog change, or update the row from the returned Task.
+
+### 2026-11-29: note from ticket 07 (agent)
+
+- Show every timestamp with `useTimezone().formatInTimezone(iso)`. It re-renders when the Timezone changes.
+- A test that changes the Timezone while the Task List is on screen would close ticket 07's gap: no test yet shows a timestamp re-rendering in place.

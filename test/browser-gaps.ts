@@ -18,6 +18,7 @@ if (typeof window.matchMedia !== 'function') {
 }
 
 window.scrollTo = () => {}
+Element.prototype.scrollTo = () => {}
 
 if (typeof globalThis.ResizeObserver !== 'function') {
   globalThis.ResizeObserver = class {
