@@ -58,6 +58,10 @@ export default defineConfig((ctx) => {
     },
 
     devServer: {
+      // Not Quasar's default 9000, which other local apps often hold (a busy
+      // port answers with that app's errors, not the dev server). The e2e test
+      // overrides this with --port 9321.
+      port: 9100,
       open: false,
       proxy: {
         '/api': {

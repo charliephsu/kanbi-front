@@ -35,7 +35,7 @@ A web app for the Kanbi kanban API. You see your Board, add and edit Tasks, Move
 npm run dev
 ```
 
-Open the address the dev server prints (Quasar's default is `http://localhost:9000`).
+Open `http://localhost:9100`. The port is set in `quasar.config.ts` (`devServer.port`), away from Quasar's default 9000, which other local apps often use. If 9100 is busy too, run `npx quasar dev --port <another-port>`.
 
 In development, the dev server proxies `/api` to `API_BASE_URL`, so there are no CORS problems. Start your Kanbi API server first. If the app can't reach it, it shows "Can't reach the server" with a Retry button. If the key is wrong, it shows "The API key in .env was rejected".
 
